@@ -1,93 +1,40 @@
-# Neuroacoustic Resonator
+# 🎛️ Neuroacoustic Resonator
 
-[Русская версия](README.ru.md)
+English · [Русский](README.ru.md)
 
-[![CI](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/actions/workflows/ci.yml/badge.svg)](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/actions/workflows/ci.yml)
-[![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+An experiment with a two-dimensional grid of coupled phase oscillators. The
+goal is to find out whether sound applied at one edge can leave a stable,
+recognizable pattern at the other edge and produce a distinguishable audio
+response without a preset vocabulary or pretrained weights.
 
-An experimental field of coupled oscillators that transforms audio into evolving
-dynamics, records them as Sound Protocol v0, and renders protocol-driven responses.
-It is not a language model and does not currently demonstrate language, cognition,
-or learned acoustic concepts.
+## ⚙️ How it works
 
-## Current status
+The audio input shifts the phases of oscillators in the input region. The
+oscillators influence their neighbors as the grid evolves. Sound Protocol
+records measurements from the grid, and a synthesizer turns measurements
+from the output region into sound.
 
-The active research question is whether different sounds produce reproducible,
-seed-invariant field responses. Paired stimulus/control branches now start from the
-same equilibrated checkpoint. The first 3-root pilot reached `0.542` cross-seed
-balanced accuracy against `0.25` chance, with checkpoint-clustered 95% CI
-`[0.274, 0.601]`. This is promising pilot evidence, not a completed result.
+## 🧪 Experimental result
 
-Current pipeline:
+In the paired test on a 32 × 32 grid at [471e6f7](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/commit/471e6f76af7c675afdc8b4bd7937de21d3712648), four synthetic sounds were distinguishable
+at the input. The output measurements matched the corresponding silence control
+in all 24 comparisons. The earlier pilot scored 0.542 balanced accuracy
+(chance: 0.25) while the audio directly drove the middle region. Whether the
+field can learn stable acoustic patterns remains open.
+[Paired test](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/blob/471e6f76af7c675afdc8b4bd7937de21d3712648/experiments/reports/2026-11-06-9748330.md) ·
+[Earlier pilot](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/blob/471e6f76af7c675afdc8b4bd7937de21d3712648/experiments/reports/2026-11-06-8e0a8d9.md)
 
-```text
-audio -> input/association/output field -> Sound Protocol v0 -> analysis or renderer
-```
+## ▶️ Run locally
 
-## Setup
+Requires Python 3.13, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/).
+Run these commands from the repository root.
 
-Requires Python 3.13, [uv](https://docs.astral.sh/uv/), and
-[just](https://just.systems/).
-
-```bash
+```sh
 just sync
-just check
 just preview
+just causal-run
 ```
 
-Generated artifacts are written to `experiments/` and `outputs/` and are not
-committed by default.
-
-## Commands
-
-Run `just` to list the current public recipes.
-
-### Environment and quality
-
-| Command | Purpose |
-|---|---|
-| `just sync` | Install the locked runtime and development environment. |
-| `just check` | Run Ruff, formatting validation, mypy, and the complete test suite. |
-| `just fmt` | Apply safe Ruff fixes and format Python files. |
-| `just test [pytest args]` | Run all tests or pass a path/options to pytest. |
-| `just build` | Build the Python package. |
-| `just hooks-install` | Install the repository pre-commit hook. |
-| `just hooks` | Run all pre-commit checks immediately. |
-
-### Active research
-
-| Command | Purpose |
-|---|---|
-| `just causal-run` | Run the 30-branch equilibrated stimulus/control pilot and rebuild all evidence. |
-| `just causal-analyze` | Recalculate checkpoint-aware output and regional causal statistics without simulations. |
-| `just causal-ablations` | Run the four development-seed equilibration variants and compare output responses. |
-| `just causal-ablations-report` | Rebuild the ablation comparison from completed variants. |
-
-### Field and Sound Protocol
-
-| Command | Purpose |
-|---|---|
-| `just preview` | Run a short field simulation and write `outputs/field-preview.png`. |
-| `just protocol-record [config] [steps] [output]` | Record a strict Sound Protocol JSONL stream; defaults to `field_only.yaml`, 128 steps. |
-| `just protocol-replay [input] [output]` | Replay JSONL without the field and render the diagnostic WAV. |
-
-### Audio interaction
-
-| Command | Purpose |
-|---|---|
-| `just audio-devices` | List microphone and output devices. |
-| `just live` | Start turn-based microphone interaction and record the session. |
-| `just conversation <input.wav> [output.wav]` | Run one recorded WAV through the field and save its response. |
-
-### State and performance
-
-| Command | Purpose |
-|---|---|
-| `just checkpoint [steps] [output]` | Save a long-running field state; defaults to 10,000 steps. |
-| `just resume <checkpoint> <steps> <output>` | Continue a saved simulation into a new checkpoint. |
-| `just benchmark` | Benchmark field stepping at sizes 64, 128, and 200. |
-
-## License
-
-[MIT](LICENSE)
+The preview shows the grid state. The paired test uses the routing in
+[its configuration](configs/controlled_equilibration.yaml). Set
+`input_assoc_gain: 0.0` for the input-only route used in the audit.

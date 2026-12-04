@@ -1,92 +1,40 @@
-# Neuroacoustic Resonator
+# 🎛️ Neuroacoustic Resonator
 
-[English version](README.md)
+[English](README.md) · Русский
 
-[![CI](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/actions/workflows/ci.yml/badge.svg)](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/actions/workflows/ci.yml)
-[![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+Эксперимент с двумерной решёткой связанных фазовых осцилляторов. Цель — выяснить,
+может ли звук, поданный на один край решётки, оставить на другом краю устойчивый
+и узнаваемый паттерн, из которого получается различимый звуковой ответ.
+Система начинает без готового словаря и предобученных весов.
 
-Экспериментальное поле связанных осцилляторов, которое преобразует звук в
-развивающуюся динамику, записывает её как Sound Protocol v0 и создаёт управляемый
-протоколом ответ. Это не языковая модель; проект пока не демонстрирует язык,
-мышление или выученные акустические понятия.
+## ⚙️ Как это работает
 
-## Текущее состояние
+Входной звук сдвигает фазы осцилляторов во входной области. Соседние
+осцилляторы влияют друг на друга, и состояние решётки меняется. Sound Protocol
+записывает измерения состояния, а синтезатор озвучивает данные выходной области.
 
-Главный исследовательский вопрос — создают ли разные звуки воспроизводимые ответы,
-не зависящие от начального seed. Парные stimulus/control ветви теперь запускаются
-из одного equilibrated checkpoint. Первый pilot на трёх roots получил cross-seed
-balanced accuracy `0.542` при chance `0.25` и checkpoint-clustered 95% CI
-`[0.274; 0.601]`. Это перспективный pilot, а не завершённое доказательство.
+## 🧪 Результат эксперимента
 
-Текущая цепочка:
+В парном опыте на решётке 32 × 32 на коммите [471e6f7](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/commit/471e6f76af7c675afdc8b4bd7937de21d3712648)
+четыре синтетических звука различались на
+входе. Во всех 24 сравнениях измерения на выходе совпали с парным контролем
+тишины. В раннем опыте сбалансированная точность составила 0,542 при уровне
+угадывания 0,25. Тогда звук подавался прямо в среднюю область. Пока
+неизвестно, может ли поле научиться выделять устойчивые акустические паттерны.
+[Парный опыт](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/blob/471e6f76af7c675afdc8b4bd7937de21d3712648/experiments/reports/2026-11-06-9748330.md) ·
+[Ранний опыт](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/blob/471e6f76af7c675afdc8b4bd7937de21d3712648/experiments/reports/2026-11-06-8e0a8d9.md)
 
-```text
-звук -> input/association/output поле -> Sound Protocol v0 -> анализ или renderer
-```
+## ▶️ Локальный запуск
 
-## Установка
+Нужны Python 3.13, [uv](https://docs.astral.sh/uv/) и [just](https://just.systems/).
+Выполни команды из корня репозитория.
 
-Нужны Python 3.13, [uv](https://docs.astral.sh/uv/) и
-[just](https://just.systems/).
-
-```bash
+```sh
 just sync
-just check
 just preview
+just causal-run
 ```
 
-Артефакты создаются в `experiments/` и `outputs/` и по умолчанию не коммитятся.
-
-## Команды
-
-`just` показывает все актуальные публичные recipes.
-
-### Окружение и качество
-
-| Команда | Назначение |
-|---|---|
-| `just sync` | Установить зафиксированное runtime/dev-окружение. |
-| `just check` | Запустить Ruff, проверку форматирования, mypy и все тесты. |
-| `just fmt` | Применить безопасные Ruff-исправления и форматирование. |
-| `just test [аргументы pytest]` | Запустить все или выбранные тесты. |
-| `just build` | Собрать Python-пакет. |
-| `just hooks-install` | Установить pre-commit hook. |
-| `just hooks` | Немедленно запустить все pre-commit проверки. |
-
-### Текущее исследование
-
-| Команда | Назначение |
-|---|---|
-| `just causal-run` | Запустить 30 equilibrated stimulus/control ветвей и пересобрать evidence. |
-| `just causal-analyze` | Пересчитать checkpoint-aware output и региональную causal-статистику без симуляций. |
-| `just causal-ablations` | Запустить четыре варианта equilibration на development seeds и сравнить output. |
-| `just causal-ablations-report` | Пересобрать сравнение по готовым вариантам без симуляций. |
-
-### Поле и Sound Protocol
-
-| Команда | Назначение |
-|---|---|
-| `just preview` | Запустить короткую симуляцию и создать `outputs/field-preview.png`. |
-| `just protocol-record [config] [steps] [output]` | Записать строгий JSONL; по умолчанию `field_only.yaml` и 128 шагов. |
-| `just protocol-replay [input] [output]` | Воспроизвести JSONL без поля и создать диагностический WAV. |
-
-### Работа со звуком
-
-| Команда | Назначение |
-|---|---|
-| `just audio-devices` | Показать устройства ввода и вывода. |
-| `just live` | Запустить пошаговое взаимодействие через микрофон с записью сессии. |
-| `just conversation <input.wav> [output.wav]` | Пропустить WAV через поле и сохранить ответ. |
-
-### Состояние и производительность
-
-| Команда | Назначение |
-|---|---|
-| `just checkpoint [steps] [output]` | Сохранить состояние поля; по умолчанию после 10 000 шагов. |
-| `just resume <checkpoint> <steps> <output>` | Продолжить симуляцию в новый checkpoint. |
-| `just benchmark` | Измерить скорость поля размеров 64, 128 и 200. |
-
-## Лицензия
-
-[MIT](LICENSE)
+Предпросмотр показывает состояние решётки. Парный опыт использует маршрут из
+[конфига](configs/controlled_equilibration.yaml). Для подачи только на вход,
+как в аудите, задай `input_assoc_gain: 0.0`.

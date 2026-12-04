@@ -1,5 +1,6 @@
 PRIVATE.md
 
+.idea/
 .venv/
 .direnv/
 __pycache__/
