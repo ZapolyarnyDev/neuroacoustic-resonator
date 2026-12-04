@@ -111,11 +111,12 @@ class PatternCalibrationConfig:
     input_frame_size: int = 256
     input_hop_size: int = 128
     drive_strength: float = 0.45
-    input_assoc_gain: float = 0.8
+    input_assoc_gain: float = 0.0
     input_output_gain: float = 0.0
     response_seconds: float = 0.35
     warmup_steps: int = 16
     gain: float = 0.35
+    renderer_plasticity: bool = True
 
     def __post_init__(self) -> None:
         if not self.stimuli and not self.synthetic_stimuli:
@@ -240,6 +241,16 @@ def run_calibration_trial(
             gain=config.gain,
             include_input_audio=False,
             use_response_policy=False,
+            output_plasticity_rate=(
+                VoiceConversationConfig.output_plasticity_rate
+                if config.renderer_plasticity
+                else 0.0
+            ),
+            output_frequency_plasticity_rate=(
+                VoiceConversationConfig.output_frequency_plasticity_rate
+                if config.renderer_plasticity
+                else 0.0
+            ),
         )
     )
     actual_fingerprint = trial_summary["parameters"]["initial_checkpoint_fingerprint"]
@@ -496,6 +507,7 @@ def calibration_parameters(config: PatternCalibrationConfig) -> dict[str, Any]:
         "response_seconds": config.response_seconds,
         "warmup_steps": config.warmup_steps,
         "gain": config.gain,
+        "renderer_plasticity": config.renderer_plasticity,
     }
 
 
@@ -580,7 +592,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input-frame-size", type=int, default=256)
     parser.add_argument("--input-hop-size", type=int, default=128)
     parser.add_argument("--drive-strength", type=float, default=0.45)
-    parser.add_argument("--input-assoc-gain", type=float, default=0.8)
+    parser.add_argument("--input-assoc-gain", type=float, default=0.0)
     parser.add_argument("--input-output-gain", type=float, default=0.0)
     parser.add_argument("--response-seconds", type=float, default=0.35)
     parser.add_argument("--warmup-steps", type=int, default=16)
