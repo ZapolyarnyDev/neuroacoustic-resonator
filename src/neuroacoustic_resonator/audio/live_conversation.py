@@ -78,8 +78,6 @@ class LiveConversationConfig:
     input_frame_size: int = 1024
     input_hop_size: int = 512
     drive_strength: float = 0.45
-    input_assoc_gain: float = 0.0
-    input_output_gain: float = 0.0
     response_seconds: float = 1.5
     min_response_seconds: float = 0.6
     max_response_seconds: float = 3.0
@@ -139,12 +137,6 @@ class LiveConversationConfig:
             raise ValueError(msg)
         if self.drive_strength < 0.0:
             msg = "drive_strength must be non-negative"
-            raise ValueError(msg)
-        if self.input_assoc_gain < 0.0:
-            msg = "input_assoc_gain must be non-negative"
-            raise ValueError(msg)
-        if self.input_output_gain < 0.0:
-            msg = "input_output_gain must be non-negative"
             raise ValueError(msg)
         if self.response_seconds <= 0.0:
             msg = "response_seconds must be positive"
@@ -286,12 +278,7 @@ class LiveConversationEngine:
             hop_size=self.config.input_hop_size,
             drive_strength=self.config.drive_strength,
         )
-        drive = WavInputDrive(
-            features,
-            self.regions,
-            assoc_gain=self.config.input_assoc_gain,
-            output_gain=self.config.input_output_gain,
-        )
+        drive = WavInputDrive(features, self.regions)
         drive_result = drive_utterance(
             self.simulation,
             self.protocol_stream,
@@ -526,8 +513,6 @@ def live_config_parameters(config: LiveConversationConfig) -> dict[str, Any]:
         "input_frame_size": config.input_frame_size,
         "input_hop_size": config.input_hop_size,
         "drive_strength": config.drive_strength,
-        "input_assoc_gain": config.input_assoc_gain,
-        "input_output_gain": config.input_output_gain,
         "response_seconds": config.response_seconds,
         "min_response_seconds": config.min_response_seconds,
         "max_response_seconds": config.max_response_seconds,
@@ -669,8 +654,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input-frame-size", type=int, default=1024)
     parser.add_argument("--input-hop-size", type=int, default=512)
     parser.add_argument("--drive-strength", type=float, default=0.45)
-    parser.add_argument("--input-assoc-gain", type=float, default=0.0)
-    parser.add_argument("--input-output-gain", type=float, default=0.0)
     parser.add_argument("--response-seconds", type=float, default=1.5)
     parser.add_argument("--min-response-seconds", type=float, default=0.6)
     parser.add_argument("--max-response-seconds", type=float, default=3.0)
@@ -727,8 +710,6 @@ def main(argv: list[str] | None = None) -> int:
                 input_frame_size=args.input_frame_size,
                 input_hop_size=args.input_hop_size,
                 drive_strength=args.drive_strength,
-                input_assoc_gain=args.input_assoc_gain,
-                input_output_gain=args.input_output_gain,
                 response_seconds=args.response_seconds,
                 min_response_seconds=args.min_response_seconds,
                 max_response_seconds=args.max_response_seconds,

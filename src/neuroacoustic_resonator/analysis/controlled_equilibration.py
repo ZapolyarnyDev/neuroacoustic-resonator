@@ -89,8 +89,6 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
     input_frame_size: int = Field(default=256, ge=1)
     input_hop_size: int = Field(default=128, ge=1)
     drive_strength: float = Field(default=0.45, ge=0.0)
-    input_assoc_gain: float = Field(default=0.0, ge=0.0)
-    input_output_gain: float = Field(default=0.0, ge=0.0)
     response_seconds: float = Field(default=0.35, gt=0.0)
     gain: float = Field(default=0.35, ge=0.0)
     equilibration: EquilibrationConfigModel = Field(
@@ -147,8 +145,6 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
             input_frame_size=self.input_frame_size,
             input_hop_size=self.input_hop_size,
             drive_strength=self.drive_strength,
-            input_assoc_gain=self.input_assoc_gain,
-            input_output_gain=self.input_output_gain,
             response_seconds=self.response_seconds,
             warmup_steps=0,
             gain=self.gain,
@@ -492,6 +488,12 @@ def create_equilibrated_checkpoints(
     splits: Mapping[int, str],
 ) -> dict[tuple[int, int], dict[str, Any]]:
     base = SimulationConfig.from_file(config.simulation_config)
+    if base.field.boundary_x != "open":
+        msg = "the paired corpus requires an open horizontal boundary"
+        raise ValueError(msg)
+    if base.field.memory_drive_strength != 0.0:
+        msg = "the paired corpus requires zero memory drive to isolate local transport"
+        raise ValueError(msg)
     checkpoint_dir = config.output_dir / "checkpoints"
     checkpoints: dict[tuple[int, int], dict[str, Any]] = {}
     for seed_root in config.seed_roots:

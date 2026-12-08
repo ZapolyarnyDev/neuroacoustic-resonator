@@ -95,8 +95,6 @@ class PatternCalibrationConfig:
     input_frame_size: int = 256
     input_hop_size: int = 128
     drive_strength: float = 0.45
-    input_assoc_gain: float = 0.0
-    input_output_gain: float = 0.0
     response_seconds: float = 0.35
     warmup_steps: int = 16
     gain: float = 0.35
@@ -141,12 +139,6 @@ class PatternCalibrationConfig:
         if self.drive_strength < 0.0:
             msg = "drive_strength must be non-negative"
             raise ValueError(msg)
-        if self.input_assoc_gain < 0.0:
-            msg = "input_assoc_gain must be non-negative"
-            raise ValueError(msg)
-        if self.input_output_gain < 0.0:
-            msg = "input_output_gain must be non-negative"
-            raise ValueError(msg)
         if self.response_seconds <= 0.0:
             msg = "response_seconds must be positive"
             raise ValueError(msg)
@@ -182,8 +174,6 @@ def run_calibration_trial(
             input_frame_size=config.input_frame_size,
             input_hop_size=config.input_hop_size,
             drive_strength=config.drive_strength,
-            input_assoc_gain=config.input_assoc_gain,
-            input_output_gain=config.input_output_gain,
             response_seconds=config.response_seconds,
             pause_seconds=0.0,
             warmup_steps=0 if initial_checkpoint is not None else config.warmup_steps,

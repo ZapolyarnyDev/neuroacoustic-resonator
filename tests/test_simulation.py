@@ -101,7 +101,6 @@ def test_simulation_applies_synthetic_input_before_step() -> None:
             coupling_strength=0.0,
             frequency_plasticity_rate=0.0,
             frequency_homeostasis_rate=0.0,
-            coupling_homeostasis_rate=0.0,
         )
     )
     driven = Simulation(
@@ -111,7 +110,6 @@ def test_simulation_applies_synthetic_input_before_step() -> None:
             coupling_strength=0.0,
             frequency_plasticity_rate=0.0,
             frequency_homeostasis_rate=0.0,
-            coupling_homeostasis_rate=0.0,
         ),
         synthetic_input=SyntheticInputConfig(
             enabled=True,

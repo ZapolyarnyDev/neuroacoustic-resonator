@@ -168,15 +168,12 @@ def no_signal_result(chance: float) -> dict[str, Any]:
     }
 
 
-UNCOUPLED_FIELD = {"coupling_strength": 0.0, "coupling_homeostasis_rate": 0.0}
-
-
 def uncoupled_corpus_config(
     config: ControlledEquilibrationCorpusConfig,
     output_dir: Path,
 ) -> Path:
     field_config = yaml.safe_load(config.simulation_config.read_text(encoding="utf-8"))
-    field_config["field"].update(UNCOUPLED_FIELD)
+    field_config["field"]["coupling_strength"] = 0.0
     output_dir.mkdir(parents=True, exist_ok=True)
     field_path = output_dir / "field.yaml"
     field_path.write_text(yaml.safe_dump(field_config, sort_keys=False), "utf-8")

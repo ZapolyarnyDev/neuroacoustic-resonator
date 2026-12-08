@@ -64,7 +64,6 @@ def test_uncoupled_corpus_disables_coupling_and_isolates_outputs(tmp_path) -> No
     corpus = ControlledEquilibrationCorpusConfig.from_file(corpus_path)
     field = yaml.safe_load(corpus.simulation_config.read_text(encoding="utf-8"))
     assert field["field"]["coupling_strength"] == 0.0
-    assert field["field"]["coupling_homeostasis_rate"] == 0.0
     assert corpus.output_dir == tmp_path / "uncoupled"
     assert corpus.output_summary == tmp_path / "uncoupled" / "summary.json"
     assert corpus.stimuli == config.stimuli

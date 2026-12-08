@@ -283,7 +283,6 @@ def test_centered_memory_drive_changes_phase_from_trace_contrast() -> None:
         memory_drive_strength=1.0,
         frequency_plasticity_rate=0.0,
         frequency_homeostasis_rate=0.0,
-        coupling_homeostasis_rate=0.0,
     )
     shape = (config.size, config.size)
     field = OscillatorField.from_state(
@@ -315,7 +314,6 @@ def test_uniform_trace_memory_drive_has_no_phase_bias() -> None:
         memory_drive_strength=1.0,
         frequency_plasticity_rate=0.0,
         frequency_homeostasis_rate=0.0,
-        coupling_homeostasis_rate=0.0,
     )
     shape = (config.size, config.size)
     field = OscillatorField.from_state(
@@ -395,11 +393,6 @@ def test_config_rejects_invalid_metabolite_diffusion() -> None:
 def test_config_rejects_invalid_adaptive_metabolite_recovery() -> None:
     with pytest.raises(ValueError, match="metabolite_adaptive_recovery"):
         FieldConfig(metabolite_adaptive_recovery=-0.1)
-
-
-def test_config_rejects_invalid_synchrony_target_window() -> None:
-    with pytest.raises(ValueError, match="synchrony_target_high"):
-        FieldConfig(synchrony_target_low=0.8, synchrony_target_high=0.4)
 
 
 def test_config_rejects_invalid_coupling_bounds() -> None:
@@ -542,7 +535,6 @@ def test_frequency_homeostasis_pulls_frequency_toward_base() -> None:
         frequency_spread=0.0,
         frequency_plasticity_rate=0.0,
         frequency_homeostasis_rate=0.25,
-        coupling_homeostasis_rate=0.0,
         min_frequency=0.2,
         max_frequency=3.0,
     )
@@ -562,69 +554,6 @@ def test_frequency_homeostasis_pulls_frequency_toward_base() -> None:
 
     assert np.all(after < 2.0)
     assert np.all(after > config.base_frequency)
-
-
-def test_synchrony_homeostasis_reduces_coupling_when_synchrony_is_high() -> None:
-    config = FieldConfig(
-        size=4,
-        dt=1.0,
-        coupling_strength=0.5,
-        frequency_plasticity_rate=0.0,
-        frequency_homeostasis_rate=0.0,
-        coupling_homeostasis_rate=0.1,
-        synchrony_target_low=0.1,
-        synchrony_target_high=0.5,
-        min_coupling=0.0,
-        max_coupling=1.0,
-    )
-    shape = (config.size, config.size)
-    field = OscillatorField.from_state(
-        config,
-        FieldState(
-            phase=np.zeros(shape),
-            frequency=np.ones(shape),
-            metabolite=np.ones(shape),
-            coupling=np.full(shape, config.coupling_strength),
-            trace=np.zeros(shape),
-        ),
-    )
-
-    after = field.step().coupling
-
-    assert np.all(after < config.coupling_strength)
-
-
-def test_synchrony_homeostasis_increases_coupling_when_synchrony_is_low() -> None:
-    config = FieldConfig(
-        size=4,
-        dt=1.0,
-        coupling_strength=0.5,
-        base_frequency=0.0,
-        frequency_plasticity_rate=0.0,
-        frequency_homeostasis_rate=0.0,
-        coupling_homeostasis_rate=0.1,
-        synchrony_target_low=0.2,
-        synchrony_target_high=0.8,
-        min_coupling=0.0,
-        max_coupling=1.0,
-    )
-    shape = (config.size, config.size)
-    phase = np.zeros(shape)
-    phase[:, 1::2] = np.pi
-    field = OscillatorField.from_state(
-        config,
-        FieldState(
-            phase=phase,
-            frequency=np.zeros(shape),
-            metabolite=np.ones(shape),
-            coupling=np.full(shape, config.coupling_strength),
-            trace=np.zeros(shape),
-        ),
-    )
-
-    after = field.step().coupling
-
-    assert np.all(after > config.coupling_strength)
 
 
 def test_metrics_snapshot_is_bounded() -> None:

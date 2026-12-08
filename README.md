@@ -35,6 +35,5 @@ just preview
 just causal-run
 ```
 
-The preview shows the grid state. The paired test uses the routing in
-[its configuration](configs/controlled_equilibration.yaml). Set
-`input_assoc_gain: 0.0` for the input-only route used in the audit.
+The preview shows the grid state. The paired test applies sound only to the
+input edge and compares the output with silence from the same starting state.

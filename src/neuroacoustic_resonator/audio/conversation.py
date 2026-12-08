@@ -118,8 +118,6 @@ class VoiceConversationConfig:
     input_frame_size: int = 1024
     input_hop_size: int = 512
     drive_strength: float = 0.45
-    input_assoc_gain: float = 0.0
-    input_output_gain: float = 0.0
     response_seconds: float = 1.5
     pause_seconds: float = 0.25
     warmup_steps: int = 100
@@ -178,12 +176,6 @@ class VoiceConversationConfig:
             raise ValueError(msg)
         if self.drive_strength < 0.0:
             msg = "drive_strength must be non-negative"
-            raise ValueError(msg)
-        if self.input_assoc_gain < 0.0:
-            msg = "input_assoc_gain must be non-negative"
-            raise ValueError(msg)
-        if self.input_output_gain < 0.0:
-            msg = "input_output_gain must be non-negative"
             raise ValueError(msg)
         if self.response_seconds <= 0.0:
             msg = "response_seconds must be positive"
@@ -331,12 +323,7 @@ def render_voice_conversation(config: VoiceConversationConfig) -> ConversationSu
             hop_size=config.input_hop_size,
             drive_strength=config.drive_strength,
         )
-        drive = WavInputDrive(
-            features,
-            regions,
-            assoc_gain=config.input_assoc_gain,
-            output_gain=config.input_output_gain,
-        )
+        drive = WavInputDrive(features, regions)
         drive_result = drive_utterance(
             simulation,
             protocol_stream,
@@ -468,8 +455,6 @@ def render_voice_conversation(config: VoiceConversationConfig) -> ConversationSu
             "input_frame_size": config.input_frame_size,
             "input_hop_size": config.input_hop_size,
             "drive_strength": config.drive_strength,
-            "input_assoc_gain": config.input_assoc_gain,
-            "input_output_gain": config.input_output_gain,
             "response_seconds": config.response_seconds,
             "pause_seconds": config.pause_seconds,
             "warmup_steps": config.warmup_steps,
@@ -808,8 +793,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input-frame-size", type=int, default=1024)
     parser.add_argument("--input-hop-size", type=int, default=512)
     parser.add_argument("--drive-strength", type=float, default=0.45)
-    parser.add_argument("--input-assoc-gain", type=float, default=0.0)
-    parser.add_argument("--input-output-gain", type=float, default=0.0)
     parser.add_argument("--response-seconds", type=float, default=1.5)
     parser.add_argument("--pause-seconds", type=float, default=0.25)
     parser.add_argument("--warmup-steps", type=int, default=100)
@@ -857,8 +840,6 @@ def main(argv: list[str] | None = None) -> int:
             input_frame_size=args.input_frame_size,
             input_hop_size=args.input_hop_size,
             drive_strength=args.drive_strength,
-            input_assoc_gain=args.input_assoc_gain,
-            input_output_gain=args.input_output_gain,
             response_seconds=args.response_seconds,
             pause_seconds=args.pause_seconds,
             warmup_steps=args.warmup_steps,

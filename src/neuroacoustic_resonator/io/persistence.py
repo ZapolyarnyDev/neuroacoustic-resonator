@@ -129,6 +129,15 @@ def load_simulation_checkpoint(path: str | Path) -> Simulation:
         msg = "checkpoint metadata must contain field_config"
         raise ValueError(msg)
 
+    # Version 1 stored settings for the retired global coupling controller.
+    field_config_data = dict(field_config_data)
+    for key in (
+        "synchrony_target_low",
+        "synchrony_target_high",
+        "coupling_homeostasis_rate",
+    ):
+        field_config_data.pop(key, None)
+
     synthetic_input_data = metadata.get("synthetic_input", {})
     if not isinstance(synthetic_input_data, dict):
         msg = "checkpoint metadata synthetic_input must be a mapping"

@@ -43,9 +43,6 @@ class FieldConfigModel(BaseModel):
     memory_drive_output_gain: float = Field(default=1.0, ge=0.0)
     frequency_plasticity_rate: float = Field(default=0.01, ge=0.0)
     frequency_homeostasis_rate: float = Field(default=0.01, ge=0.0)
-    synchrony_target_low: float = Field(default=0.05, ge=0.0, le=1.0)
-    synchrony_target_high: float = Field(default=0.8, ge=0.0, le=1.0)
-    coupling_homeostasis_rate: float = Field(default=0.05, ge=0.0)
     min_coupling: float = Field(default=0.0, ge=0.0)
     max_coupling: float = Field(default=1.0, gt=0.0)
     min_frequency: float = Field(default=0.2, gt=0.0)
@@ -56,9 +53,6 @@ class FieldConfigModel(BaseModel):
 
     @model_validator(mode="after")
     def validate_ranges(self) -> Self:
-        if self.synchrony_target_high <= self.synchrony_target_low:
-            msg = "synchrony_target_high must be greater than synchrony_target_low"
-            raise ValueError(msg)
         if self.max_coupling <= self.min_coupling:
             msg = "max_coupling must be greater than min_coupling"
             raise ValueError(msg)
