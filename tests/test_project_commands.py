@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 
-def test_readme_documents_every_public_just_recipe() -> None:
+def test_readme_quickstart_uses_public_recipes() -> None:
     justfile = Path("Justfile").read_text(encoding="utf-8")
     readme = Path("README.md").read_text(encoding="utf-8")
     recipes = {
@@ -13,15 +13,19 @@ def test_readme_documents_every_public_just_recipe() -> None:
     }
     recipes.remove("default")
 
-    missing = sorted(recipe for recipe in recipes if f"just {recipe}" not in readme)
+    quickstart = set(re.findall(r"^just ([a-z][a-z0-9-]*)$", readme, re.M))
 
-    assert not missing, f"README.md does not document Just recipes: {missing}"
+    assert quickstart == {"sync", "preview", "causal-run"}
+    assert quickstart <= recipes
 
 
 def test_current_command_surface_excludes_archived_workflows() -> None:
     justfile = Path("Justfile").read_text(encoding="utf-8")
     readme = Path("README.md").read_text(encoding="utf-8")
     archived = (
+        "causal-parts",
+        "causal-ablations",
+        "causal-ablations-report",
         "stage-one",
         "pattern-calibration",
         "propagation-probe",

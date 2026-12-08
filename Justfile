@@ -48,18 +48,6 @@ causal-run:
 causal-analyze:
     uv run neuroacoustic causal --analysis-only
 
-[group('research')]
-causal-parts:
-    uv run neuroacoustic parts
-
-[group('research')]
-causal-ablations:
-    uv run neuroacoustic ablations
-
-[group('research')]
-causal-ablations-report:
-    uv run neuroacoustic ablations --report-only
-
 [group('field')]
 preview:
     uv run neuroacoustic preview

@@ -62,9 +62,6 @@ just preview
 | <span dir="ltr">`just report`</span> | כתיבת הדוח המרכזי של הקומיט הנוכחי ל־<span dir="ltr">`experiments/reports/`</span>. |
 | <span dir="ltr">`just causal-run`</span> | הרצת קורפוס גירוי/בקרה מזווג (30 ענפים מנקודות שמירה מאוזנות משותפות) ובנייה מחדש של הראיות. |
 | <span dir="ltr">`just causal-analyze`</span> | חישוב מחדש של סטטיסטיקות הפלט והסטטיסטיקה הסיבתית האזורית ללא סימולציות. |
-| <span dir="ltr">`just causal-parts`</span> | מדידת התגובה כשכל רכיב של השדה מושבת וכשאזור הפלט מנותק. |
-| <span dir="ltr">`just causal-ablations`</span> | הרצת ארבע גרסאות איזון על seeds של פיתוח והשוואת תגובות הפלט. |
-| <span dir="ltr">`just causal-ablations-report`</span> | בנייה מחדש של השוואת הגרסאות מתוצאות מוכנות. |
 
 ### שדה, מצב וביצועים
 

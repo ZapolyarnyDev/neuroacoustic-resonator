@@ -1,9 +1,5 @@
 """Core package for the neuroacoustic resonator."""
 
-from neuroacoustic_resonator.analysis.audio_input_run import (
-    AudioInputRunConfig,
-    run_audio_input_simulation,
-)
 from neuroacoustic_resonator.analysis.diagnostics_export import (
     export_diagnostics_artifacts,
 )
@@ -25,12 +21,6 @@ from neuroacoustic_resonator.analysis.output_patterns import (
     output_pattern_signature,
     pattern_features,
     protocol_pattern_signature,
-)
-from neuroacoustic_resonator.analysis.pattern_calibration import (
-    CalibrationStimulus,
-    PatternCalibrationConfig,
-    SyntheticStimulusSpec,
-    run_pattern_calibration,
 )
 from neuroacoustic_resonator.analysis.pattern_plasticity import (
     PatternGuidedPlasticityConfig,
@@ -90,8 +80,6 @@ from neuroacoustic_resonator.viz.preview import save_field_preview, save_phase_p
 
 __all__ = [
     "AudioInputFeatures",
-    "AudioInputRunConfig",
-    "CalibrationStimulus",
     "CheckpointPaths",
     "FieldConfig",
     "FieldConfigModel",
@@ -102,7 +90,6 @@ __all__ = [
     "OscillatorField",
     "OutputPatternHistory",
     "OutputPatternSignature",
-    "PatternCalibrationConfig",
     "PatternGuidedPlasticityConfig",
     "PatternPlasticityDecision",
     "PatternReinforcementSignals",
@@ -119,7 +106,6 @@ __all__ = [
     "SimulationFrame",
     "SyntheticInputConfig",
     "SyntheticInputDrive",
-    "SyntheticStimulusSpec",
     "VoiceConversationConfig",
     "WavInputDrive",
     "checkpoint_fingerprint",
@@ -142,8 +128,6 @@ __all__ = [
     "region_fast_activity",
     "region_slow_activity",
     "render_voice_conversation",
-    "run_audio_input_simulation",
-    "run_pattern_calibration",
     "save_field_preview",
     "save_field_state",
     "save_phase_preview",

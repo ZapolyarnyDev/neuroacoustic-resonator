@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Self
 
@@ -10,7 +10,7 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from neuroacoustic_resonator.analysis.distinguishability_corpus import (
+from neuroacoustic_resonator.analysis.corpus_config import (
     CorpusSplitsConfig,
     CorpusStimulusConfig,
 )
@@ -23,7 +23,7 @@ from neuroacoustic_resonator.analysis.distinguishability_statistics import (
 from neuroacoustic_resonator.analysis.paired_causal_evidence import (
     evaluate_paired_causal_evidence,
 )
-from neuroacoustic_resonator.analysis.pattern_calibration import (
+from neuroacoustic_resonator.analysis.paired_trials import (
     CalibrationTrial,
     PatternCalibrationConfig,
     SyntheticStimulusSpec,
@@ -53,7 +53,6 @@ from neuroacoustic_resonator.core.equilibration import (
     FieldEquilibrationConfig,
     equilibrate_simulation,
 )
-from neuroacoustic_resonator.core.simulation import Simulation
 from neuroacoustic_resonator.io.persistence import (
     checkpoint_fingerprint,
     load_checkpoint_metadata,
@@ -140,9 +139,6 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
                 for stimulus in self.stimuli
             ),
             output_dir=self.output_dir,
-            output_csv=self.output_dir / "branches.csv",
-            output_summary=self.output_dir / "branches.json",
-            output_manifest=self.output_manifest,
             seed_roots=self.seed_roots,
             seed_splits=self.splits.assignments(),
             repeats=self.repeats,
@@ -291,8 +287,6 @@ def run_controlled_equilibration_corpus(
 
 def simulate_paired_corpus(
     config: ControlledEquilibrationCorpusConfig,
-    *,
-    prepare_branch_point: Callable[[Simulation], None] | None = None,
 ) -> tuple[
     dict[tuple[int, int], dict[str, Any]],
     list[dict[str, Any]],
@@ -305,7 +299,6 @@ def simulate_paired_corpus(
     checkpoints = create_equilibrated_checkpoints(
         config,
         splits,
-        prepare_branch_point=prepare_branch_point,
     )
     manifest: list[dict[str, Any]] = []
     by_checkpoint: dict[str, dict[str, dict[str, Any]]] = {}
@@ -497,8 +490,6 @@ def record_results(
 def create_equilibrated_checkpoints(
     config: ControlledEquilibrationCorpusConfig,
     splits: Mapping[int, str],
-    *,
-    prepare_branch_point: Callable[[Simulation], None] | None = None,
 ) -> dict[tuple[int, int], dict[str, Any]]:
     base = SimulationConfig.from_file(config.simulation_config)
     checkpoint_dir = config.output_dir / "checkpoints"
@@ -516,8 +507,6 @@ def create_equilibrated_checkpoints(
                 simulation,
                 config.equilibration.to_runtime(),
             )
-            if prepare_branch_point is not None:
-                prepare_branch_point(simulation)
             path = checkpoint_dir / f"s{seed_root}-r{repeat_index:02d}.npz"
             save_simulation_checkpoint(
                 path,

@@ -62,9 +62,6 @@ just preview
 | <span dir="ltr">`just report`</span> | كتابة التقرير الرئيسي للإيداع الحالي في <span dir="ltr">`experiments/reports/`</span>. |
 | <span dir="ltr">`just causal-run`</span> | تشغيل مجموعة المحفِّز/الضابط المزدوجة (30 فرعًا من نقاط حفظ متوازنة مشتركة) وإعادة بناء الأدلة. |
 | <span dir="ltr">`just causal-analyze`</span> | إعادة حساب إحصاءات الخرج والإحصاءات السببية الإقليمية دون محاكاة. |
-| <span dir="ltr">`just causal-parts`</span> | قياس الاستجابة مع تعطيل كل مكوّن من مكوّنات الحقل ومع فصل منطقة الخرج. |
-| <span dir="ltr">`just causal-ablations`</span> | تشغيل أربعة متغيرات توازن على بذور التطوير ومقارنة استجابات الخرج. |
-| <span dir="ltr">`just causal-ablations-report`</span> | إعادة بناء مقارنة المتغيرات من النتائج الجاهزة. |
 
 ### الحقل والحالة والأداء
 

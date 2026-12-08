@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import argparse
-import csv
 import hashlib
 import json
 from dataclasses import dataclass
@@ -11,19 +9,13 @@ from typing import Any, Literal
 import numpy as np
 from scipy.io import wavfile  # type: ignore[import-untyped]
 
-from neuroacoustic_resonator.analysis.reinforcement import (
-    compute_pattern_reinforcement_signals,
-)
 from neuroacoustic_resonator.audio.conversation import (
     VoiceConversationConfig,
     render_voice_conversation,
 )
-from neuroacoustic_resonator.configuration import SimulationConfig
 
 SyntheticKind = Literal["tone", "pulse", "chirp", "noise", "silence"]
 TrialSplit = Literal["train", "validation", "test"]
-CalibrationRows = list[dict[str, Any]]
-CalibrationSummary = dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -92,17 +84,9 @@ class CalibrationTrial:
 
 @dataclass(frozen=True)
 class PatternCalibrationConfig:
-    config_path: Path = Path("configs") / "field_only.yaml"
-    stimuli: tuple[CalibrationStimulus, ...] = ()
-    synthetic_stimuli: tuple[SyntheticStimulusSpec, ...] = ()
-    output_dir: Path = Path("experiments") / "pattern_calibration"
-    output_csv: Path = Path("experiments") / "logs" / "pattern_calibration.csv"
-    output_summary: Path = (
-        Path("experiments") / "logs" / "pattern_calibration_summary.json"
-    )
-    output_manifest: Path = (
-        Path("experiments") / "logs" / "pattern_calibration_manifest.json"
-    )
+    config_path: Path
+    synthetic_stimuli: tuple[SyntheticStimulusSpec, ...]
+    output_dir: Path
     seed_roots: tuple[int, ...] = ()
     seed_splits: tuple[CalibrationSeedSplit, ...] = ()
     repeats: int = 1
@@ -119,7 +103,7 @@ class PatternCalibrationConfig:
     renderer_plasticity: bool = True
 
     def __post_init__(self) -> None:
-        if not self.stimuli and not self.synthetic_stimuli:
+        if not self.synthetic_stimuli:
             msg = "at least one stimulus is required"
             raise ValueError(msg)
         if self.repeats < 1:
@@ -138,8 +122,7 @@ class PatternCalibrationConfig:
         if self.seed_splits and set(split_seeds) != set(self.seed_roots):
             msg = "seed_splits must assign every configured seed root exactly once"
             raise ValueError(msg)
-        labels = [stimulus.label for stimulus in self.stimuli]
-        labels.extend(stimulus.label for stimulus in self.synthetic_stimuli)
+        labels = [stimulus.label for stimulus in self.synthetic_stimuli]
         if len(set(labels)) != len(labels):
             msg = "stimulus labels must be unique"
             raise ValueError(msg)
@@ -173,40 +156,6 @@ class PatternCalibrationConfig:
         if self.gain < 0.0:
             msg = "gain must be non-negative"
             raise ValueError(msg)
-
-
-def run_pattern_calibration(config: PatternCalibrationConfig) -> CalibrationSummary:
-    config.output_dir.mkdir(parents=True, exist_ok=True)
-    stimuli = list(config.stimuli) + materialize_synthetic_stimuli(config)
-    trials_to_run = build_calibration_trials(config, stimuli)
-    rows: CalibrationRows = []
-    trials: list[dict[str, Any]] = []
-    manifest = [calibration_manifest_entry(trial, config) for trial in trials_to_run]
-    write_calibration_manifest(config.output_manifest, manifest)
-    for trial in trials_to_run:
-        trial_summary = run_calibration_trial(config, trial)
-        row = calibration_row(trial, trial_summary)
-        rows.append(row)
-        trials.append(
-            {
-                **calibration_manifest_entry(trial, config),
-                "summary": trial_summary,
-            }
-        )
-
-    reinforcement = compute_pattern_reinforcement_signals(rows)
-    summary: CalibrationSummary = {
-        "config": str(config.config_path),
-        "parameters": calibration_parameters(config),
-        "rows": len(rows),
-        "manifest": str(config.output_manifest),
-        "stimuli": summarize_stimuli(rows),
-        "reinforcement": reinforcement.to_dict(),
-        "trials": trials,
-    }
-    write_calibration_rows(config.output_csv, rows)
-    write_calibration_summary(config.output_summary, summary)
-    return summary
 
 
 def run_calibration_trial(
@@ -293,84 +242,6 @@ def trial_protocol_segments(trial_summary: dict[str, Any]) -> dict[str, Any]:
             "frames": response_count,
         },
     }
-
-
-def calibration_row(
-    trial: CalibrationTrial,
-    trial_summary: dict[str, Any],
-) -> dict[str, Any]:
-    utterance = trial_summary["utterances"][0]
-    input_history = utterance["input_output_pattern_history"]
-    response_history = utterance["response_output_pattern_history"]
-    audio = utterance["response_pattern_audio_diagnostics"]["overall"]
-    return {
-        "trial_id": trial.trial_id,
-        "stimulus_label": trial.stimulus.label,
-        "source_type": trial.stimulus.source_type,
-        "input_wav": str(trial.stimulus.wav_path),
-        "seed_root": trial.seed_root,
-        "field_seed": trial.field_seed,
-        "repeat_index": trial.repeat_index,
-        "split": trial.split,
-        "protocol_version": utterance["protocol_version"],
-        "input_protocol_frames": utterance["input_protocol_frames"],
-        "response_protocol_frames": utterance["response_protocol_frames"],
-        "input_frames": utterance["input_frames"],
-        "input_duration_seconds": utterance["input_duration_seconds"],
-        "peak_input_value": utterance["peak_input_value"],
-        "mean_input_value": utterance["mean_input_value"],
-        "peak_input_fast_response_score": utterance["peak_input_fast_response_score"],
-        "peak_input_event_score": utterance["peak_input_event_score"],
-        "peak_response_score": utterance["peak_response_score"],
-        "mean_response_score": utterance["mean_response_score"],
-        "input_active_pattern_label": input_history["active_dominant_label"],
-        "input_pattern_confidence": input_history["mean_confidence"],
-        "response_active_pattern_label": response_history["active_dominant_label"],
-        "response_pattern_confidence": response_history["mean_confidence"],
-        "response_pattern_frames": response_history["frames"],
-        "response_active_pattern_frames": response_history["active_frames"],
-        "response_peak_activation": response_history["peak_activation"],
-        "response_peak_activation_label": response_history["peak_activation_label"],
-        "response_audio_rms": audio["rms"],
-        "response_audio_peak": audio["peak"],
-        "response_audio_zero_crossing_rate": audio["zero_crossing_rate"],
-        "response_audio_spectral_centroid_hz": audio["spectral_centroid_hz"],
-        "response_wav": trial_summary["output_wav"],
-        "protocol_jsonl": trial_summary["protocol_jsonl"],
-        "metadata_json": trial_summary["trial_metadata_json"],
-    }
-
-
-def build_calibration_trials(
-    config: PatternCalibrationConfig,
-    stimuli: list[CalibrationStimulus],
-) -> list[CalibrationTrial]:
-    seed_roots = config.seed_roots or (configured_field_seed(config.config_path),)
-    seed_splits = {item.seed_root: item.split for item in config.seed_splits}
-    trials = [
-        CalibrationTrial(
-            trial_id=(f"{safe_name(stimulus.label)}-s{seed_root}-r{repeat_index:02d}"),
-            stimulus=stimulus,
-            seed_root=seed_root,
-            field_seed=derive_trial_seed(seed_root, repeat_index),
-            repeat_index=repeat_index,
-            split=seed_splits.get(seed_root),
-        )
-        for stimulus in stimuli
-        for seed_root in seed_roots
-        for repeat_index in range(1, config.repeats + 1)
-    ]
-    field_seeds = [trial.field_seed for trial in trials]
-    expected_unique_seeds = len(seed_roots) * config.repeats
-    if len(set(field_seeds)) != expected_unique_seeds:
-        msg = "derived field seeds must be unique across seed roots and repeats"
-        raise ValueError(msg)
-    return trials
-
-
-def configured_field_seed(path: Path) -> int:
-    seed = SimulationConfig.from_file(path).field.seed
-    return 0 if seed is None else seed
 
 
 def derive_trial_seed(seed_root: int, repeat_index: int) -> int:
@@ -468,69 +339,6 @@ def raised_cosine_envelope(sample_count: int) -> np.ndarray:
     return envelope
 
 
-def summarize_stimuli(rows: CalibrationRows) -> dict[str, Any]:
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for row in rows:
-        grouped.setdefault(str(row["stimulus_label"]), []).append(row)
-    return {
-        label: {
-            "trials": len(group),
-            "mean_peak_response_score": float(
-                np.mean([trial["peak_response_score"] for trial in group])
-            ),
-            "mean_response_audio_rms": float(
-                np.mean([trial["response_audio_rms"] for trial in group])
-            ),
-            "response_pattern_labels": sorted(
-                {str(trial["response_active_pattern_label"]) for trial in group}
-            ),
-        }
-        for label, group in sorted(grouped.items())
-    }
-
-
-def calibration_parameters(config: PatternCalibrationConfig) -> dict[str, Any]:
-    return {
-        "seed_roots": list(config.seed_roots),
-        "seed_splits": [
-            {"seed_root": item.seed_root, "split": item.split}
-            for item in config.seed_splits
-        ],
-        "repeats": config.repeats,
-        "sample_rate": config.sample_rate,
-        "output_frame_size": config.output_frame_size,
-        "input_frame_size": config.input_frame_size,
-        "input_hop_size": config.input_hop_size,
-        "drive_strength": config.drive_strength,
-        "input_assoc_gain": config.input_assoc_gain,
-        "input_output_gain": config.input_output_gain,
-        "response_seconds": config.response_seconds,
-        "warmup_steps": config.warmup_steps,
-        "gain": config.gain,
-        "renderer_plasticity": config.renderer_plasticity,
-    }
-
-
-def write_calibration_rows(path: str | Path, rows: CalibrationRows) -> Path:
-    if not rows:
-        msg = "calibration rows must not be empty"
-        raise ValueError(msg)
-    output = Path(path)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
-    return output
-
-
-def write_calibration_summary(path: str | Path, summary: CalibrationSummary) -> Path:
-    output = Path(path)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    return output
-
-
 def write_calibration_manifest(
     path: str | Path,
     manifest: list[dict[str, Any]],
@@ -558,104 +366,3 @@ def stable_seed(value: str) -> int:
 def safe_name(value: str) -> str:
     cleaned = "".join(char if char.isalnum() or char in "-_" else "-" for char in value)
     return cleaned.strip("-") or "stimulus"
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Run pattern calibration across WAV and synthetic stimuli.",
-    )
-    parser.add_argument(
-        "--config", type=Path, default=PatternCalibrationConfig.config_path
-    )
-    parser.add_argument("--input", type=Path, action="append", default=[])
-    parser.add_argument("--synthetic", action="append", default=[])
-    parser.add_argument(
-        "--output-dir", type=Path, default=PatternCalibrationConfig.output_dir
-    )
-    parser.add_argument(
-        "--output-csv", type=Path, default=PatternCalibrationConfig.output_csv
-    )
-    parser.add_argument(
-        "--output-summary",
-        type=Path,
-        default=PatternCalibrationConfig.output_summary,
-    )
-    parser.add_argument(
-        "--output-manifest",
-        type=Path,
-        default=PatternCalibrationConfig.output_manifest,
-    )
-    parser.add_argument("--seed", type=int, action="append", default=[])
-    parser.add_argument("--repeats", type=int, default=1)
-    parser.add_argument("--sample-rate", type=int, default=8_000)
-    parser.add_argument("--output-frame-size", type=int, default=256)
-    parser.add_argument("--input-frame-size", type=int, default=256)
-    parser.add_argument("--input-hop-size", type=int, default=128)
-    parser.add_argument("--drive-strength", type=float, default=0.45)
-    parser.add_argument("--input-assoc-gain", type=float, default=0.0)
-    parser.add_argument("--input-output-gain", type=float, default=0.0)
-    parser.add_argument("--response-seconds", type=float, default=0.35)
-    parser.add_argument("--warmup-steps", type=int, default=16)
-    return parser
-
-
-def parse_synthetic(value: str, *, sample_rate: int) -> SyntheticStimulusSpec:
-    parts = value.split(":")
-    if len(parts) < 2:
-        msg = "synthetic stimulus must be label:kind[:frequency][:duration]"
-        raise ValueError(msg)
-    label = parts[0]
-    kind = parts[1]
-    frequency = float(parts[2]) if len(parts) >= 3 else 220.0
-    duration = float(parts[3]) if len(parts) >= 4 else 0.5
-    return SyntheticStimulusSpec(
-        label=label,
-        kind=kind,  # type: ignore[arg-type]
-        frequency_hz=frequency,
-        duration_seconds=duration,
-        sample_rate=sample_rate,
-    )
-
-
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    stimuli = tuple(
-        CalibrationStimulus(path.stem, path, source_type="wav") for path in args.input
-    )
-    synthetic = tuple(
-        parse_synthetic(value, sample_rate=args.sample_rate) for value in args.synthetic
-    )
-    summary = run_pattern_calibration(
-        PatternCalibrationConfig(
-            config_path=args.config,
-            stimuli=stimuli,
-            synthetic_stimuli=synthetic,
-            output_dir=args.output_dir,
-            output_csv=args.output_csv,
-            output_summary=args.output_summary,
-            output_manifest=args.output_manifest,
-            seed_roots=tuple(args.seed),
-            repeats=args.repeats,
-            sample_rate=args.sample_rate,
-            output_frame_size=args.output_frame_size,
-            input_frame_size=args.input_frame_size,
-            input_hop_size=args.input_hop_size,
-            drive_strength=args.drive_strength,
-            input_assoc_gain=args.input_assoc_gain,
-            input_output_gain=args.input_output_gain,
-            response_seconds=args.response_seconds,
-            warmup_steps=args.warmup_steps,
-        )
-    )
-    reinforcement = summary["reinforcement"]
-    print(
-        "Pattern calibration: "
-        f"rows={summary['rows']} "
-        f"reward={reinforcement['reward']:.3f} "
-        f"stability={reinforcement['stability']:.3f} "
-        f"diversity={reinforcement['diversity']:.3f}"
-    )
-    print(f"Wrote rows: {args.output_csv}")
-    print(f"Wrote summary: {args.output_summary}")
-    print(f"Wrote manifest: {args.output_manifest}")
-    return 0

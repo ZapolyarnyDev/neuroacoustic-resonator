@@ -27,14 +27,6 @@ DELEGATED: dict[str, tuple[str, str]] = {
         "neuroacoustic_resonator.analysis.controlled_equilibration",
         "Paired stimulus/control corpus from equilibrated checkpoints.",
     ),
-    "ablations": (
-        "neuroacoustic_resonator.analysis.equilibration_ablations",
-        "Equilibration variants of the paired corpus.",
-    ),
-    "parts": (
-        "neuroacoustic_resonator.analysis.field_parts",
-        "Paired corpus with each field component disabled.",
-    ),
     "report": (
         "neuroacoustic_resonator.analysis.research_report",
         "Write the key report for the current commit.",

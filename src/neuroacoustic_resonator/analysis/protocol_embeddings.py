@@ -409,7 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--manifest",
         type=Path,
-        default=Path("experiments/logs/distinguishability_corpus_manifest.json"),
+        required=True,
     )
     parser.add_argument(
         "--representation",
