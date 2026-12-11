@@ -24,8 +24,6 @@ field:
   seed: 7
 synthetic_input:
   enabled: false
-protocol:
-  confirmation_frames: 1
 steps: 8
 """,
         encoding="utf-8",

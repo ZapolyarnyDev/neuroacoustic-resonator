@@ -10,7 +10,6 @@ from neuroacoustic_resonator.analysis.metrics import (
     ProtocolActivityTracker,
     RegionalActivityMetrics,
 )
-from neuroacoustic_resonator.analysis.pattern_detector import TemporalPatternDetector
 from neuroacoustic_resonator.configuration import SimulationConfig
 from neuroacoustic_resonator.core.regions import RegionMasks
 from neuroacoustic_resonator.core.simulation import SimulationFrame
@@ -51,7 +50,6 @@ class ProtocolAnalysisStream:
             ProtocolEncoder(
                 dt=config.field.dt,
                 config=config.protocol.to_encoder_config(),
-                detector=TemporalPatternDetector(config.protocol.to_detector_config()),
             ),
             regions,
         )

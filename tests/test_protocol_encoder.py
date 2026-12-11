@@ -7,30 +7,6 @@ from neuroacoustic_resonator.core.field import FieldConfig, OscillatorField
 from neuroacoustic_resonator.core.regions import RegionMasks
 from neuroacoustic_resonator.core.simulation import SimulationFrame
 from neuroacoustic_resonator.encoding import ProtocolEncoder, ProtocolEncoderConfig
-from neuroacoustic_resonator.protocol import (
-    ActivePattern,
-    PatternSnapshot,
-    PatternTransition,
-)
-
-
-class RecordingDetector:
-    def __init__(self) -> None:
-        self.snapshots: list[PatternSnapshot] = []
-        self.reset_count = 0
-
-    def update(
-        self,
-        snapshot: PatternSnapshot,
-    ) -> tuple[ActivePattern | None, PatternTransition | None]:
-        self.snapshots.append(snapshot)
-        return (
-            ActivePattern("coherent", 0.8, 0.5, 0.1, False, 1),
-            PatternTransition("started", None, "coherent"),
-        )
-
-    def reset(self) -> None:
-        self.reset_count += 1
 
 
 def frame_at_step(step: int, *, size: int = 8) -> SimulationFrame:
@@ -51,6 +27,8 @@ def test_protocol_encoder_produces_deterministic_identity_and_time() -> None:
 
     assert first is not None
     assert second is not None
+    assert first.active_pattern is None
+    assert first.transition is None
     assert (first.sequence, first.step, first.time_seconds) == (0, 0, 0.0)
     assert (second.sequence, second.step, second.time_seconds) == (1, 1, 0.02)
 
@@ -82,24 +60,6 @@ def test_protocol_encoder_rejects_backwards_skipped_steps() -> None:
 
     with pytest.raises(ValueError, match="previous=7, current=6"):
         encoder.encode(frame_at_step(6), regions)
-
-
-def test_protocol_encoder_accepts_structural_detector_and_resets_it() -> None:
-    detector = RecordingDetector()
-    encoder = ProtocolEncoder(dt=0.02, detector=detector)
-    regions = RegionMasks.from_size(8)
-
-    encoded = encoder.encode(frame_at_step(1), regions)
-    encoder.reset()
-    restarted = encoder.encode(frame_at_step(1), regions)
-
-    assert encoded is not None
-    assert encoded.active_pattern is not None
-    assert encoded.transition == PatternTransition("started", None, "coherent")
-    assert len(detector.snapshots) == 2
-    assert detector.reset_count == 1
-    assert restarted is not None
-    assert restarted.sequence == 0
 
 
 def test_protocol_encoder_rejects_region_shape_mismatch() -> None:

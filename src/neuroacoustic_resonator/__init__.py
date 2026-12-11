@@ -14,30 +14,11 @@ from neuroacoustic_resonator.analysis.metrics import (
     region_fast_activity,
     region_slow_activity,
 )
-from neuroacoustic_resonator.analysis.output_patterns import (
-    OutputPatternHistory,
-    OutputPatternSignature,
-    compare_output_patterns,
-    output_pattern_signature,
-    pattern_features,
-    protocol_pattern_signature,
-)
-from neuroacoustic_resonator.analysis.pattern_plasticity import (
-    PatternGuidedPlasticityConfig,
-    PatternPlasticityDecision,
-    pattern_guided_plasticity_decision,
-    summarize_plasticity_decisions,
-)
 from neuroacoustic_resonator.analysis.protocol_stream import (
     ProtocolAnalysisStream,
     ProtocolFrameHistory,
     ProtocolObservation,
     protocol_frame_row,
-)
-from neuroacoustic_resonator.analysis.reinforcement import (
-    PatternReinforcementSignals,
-    PatternReinforcementWeights,
-    compute_pattern_reinforcement_signals,
 )
 from neuroacoustic_resonator.audio.conversation import (
     VoiceConversationConfig,
@@ -88,12 +69,6 @@ __all__ = [
     "FieldState",
     "MetricsHistory",
     "OscillatorField",
-    "OutputPatternHistory",
-    "OutputPatternSignature",
-    "PatternGuidedPlasticityConfig",
-    "PatternPlasticityDecision",
-    "PatternReinforcementSignals",
-    "PatternReinforcementWeights",
     "ProtocolActivityTracker",
     "ProtocolAnalysisStream",
     "ProtocolFrameHistory",
@@ -110,8 +85,6 @@ __all__ = [
     "WavInputDrive",
     "checkpoint_fingerprint",
     "checkpoint_paths",
-    "compare_output_patterns",
-    "compute_pattern_reinforcement_signals",
     "compute_protocol_activity_metrics",
     "compute_regional_activity_metrics",
     "equilibrate_simulation",
@@ -119,11 +92,7 @@ __all__ = [
     "extract_audio_input_features",
     "load_field_state",
     "load_simulation_checkpoint",
-    "output_pattern_signature",
-    "pattern_features",
-    "pattern_guided_plasticity_decision",
     "protocol_frame_row",
-    "protocol_pattern_signature",
     "region_activity",
     "region_fast_activity",
     "region_slow_activity",
@@ -132,7 +101,6 @@ __all__ = [
     "save_field_state",
     "save_phase_preview",
     "save_simulation_checkpoint",
-    "summarize_plasticity_decisions",
     "write_audio_input_features_csv",
     "write_wav",
 ]

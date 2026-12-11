@@ -12,9 +12,6 @@ from neuroacoustic_resonator.core.simulation import Simulation
 from neuroacoustic_resonator.core.topology import BoundaryMode
 
 if TYPE_CHECKING:
-    from neuroacoustic_resonator.analysis.pattern_detector import (
-        PatternDetectorConfig,
-    )
     from neuroacoustic_resonator.encoding import ProtocolEncoderConfig
 
 
@@ -83,32 +80,12 @@ class ProtocolConfigModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     frame_interval_steps: int = Field(default=1, ge=1)
-    activity_threshold: float = Field(default=0.025, gt=0.0, le=1.0)
-    confidence_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
-    confirmation_frames: int = Field(default=3, ge=1)
-    minimum_active_frames: int = Field(default=3, ge=1)
-    hysteresis_margin: float = Field(default=0.08, ge=0.0, le=1.0)
-    novelty_threshold: float = Field(default=0.15, ge=0.0, le=1.0)
 
     def to_encoder_config(self) -> ProtocolEncoderConfig:
         from neuroacoustic_resonator.encoding import ProtocolEncoderConfig
 
         return ProtocolEncoderConfig(
             frame_interval_steps=self.frame_interval_steps,
-        )
-
-    def to_detector_config(self) -> PatternDetectorConfig:
-        from neuroacoustic_resonator.analysis.pattern_detector import (
-            PatternDetectorConfig,
-        )
-
-        return PatternDetectorConfig(
-            activity_threshold=self.activity_threshold,
-            confidence_threshold=self.confidence_threshold,
-            confirmation_frames=self.confirmation_frames,
-            minimum_active_frames=self.minimum_active_frames,
-            hysteresis_margin=self.hysteresis_margin,
-            novelty_threshold=self.novelty_threshold,
         )
 
 

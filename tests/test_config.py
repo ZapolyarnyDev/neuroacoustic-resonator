@@ -30,7 +30,6 @@ preview_path: outputs/test-preview.png
     assert config.field.boundary_y == "periodic"
     assert not config.synthetic_input.enabled
     assert config.protocol.frame_interval_steps == 1
-    assert config.protocol.confirmation_frames == 3
     assert config.steps == 5
     assert config.preview_path.parts == ("outputs", "test-preview.png")
 
@@ -80,33 +79,20 @@ def test_project_configs_load(config_name) -> None:
     assert config.steps >= 1
 
 
-def test_protocol_config_creates_runtime_configs(tmp_path) -> None:
+def test_protocol_config_creates_encoder_config(tmp_path) -> None:
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
         """
 protocol:
   frame_interval_steps: 4
-  activity_threshold: 0.1
-  confidence_threshold: 0.5
-  confirmation_frames: 5
-  minimum_active_frames: 6
-  hysteresis_margin: 0.2
-  novelty_threshold: 0.3
 """,
         encoding="utf-8",
     )
 
     protocol = SimulationConfig.from_file(config_path).protocol
     encoder = protocol.to_encoder_config()
-    detector = protocol.to_detector_config()
 
     assert encoder.frame_interval_steps == 4
-    assert detector.activity_threshold == 0.1
-    assert detector.confidence_threshold == 0.5
-    assert detector.confirmation_frames == 5
-    assert detector.minimum_active_frames == 6
-    assert detector.hysteresis_margin == 0.2
-    assert detector.novelty_threshold == 0.3
 
 
 def test_protocol_config_rejects_invalid_values(tmp_path) -> None:

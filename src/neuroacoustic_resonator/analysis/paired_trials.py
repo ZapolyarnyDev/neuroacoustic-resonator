@@ -98,7 +98,6 @@ class PatternCalibrationConfig:
     response_seconds: float = 0.35
     warmup_steps: int = 16
     gain: float = 0.35
-    renderer_plasticity: bool = True
 
     def __post_init__(self) -> None:
         if not self.synthetic_stimuli:
@@ -179,17 +178,6 @@ def run_calibration_trial(
             warmup_steps=0 if initial_checkpoint is not None else config.warmup_steps,
             gain=config.gain,
             include_input_audio=False,
-            use_response_policy=False,
-            output_plasticity_rate=(
-                VoiceConversationConfig.output_plasticity_rate
-                if config.renderer_plasticity
-                else 0.0
-            ),
-            output_frequency_plasticity_rate=(
-                VoiceConversationConfig.output_frequency_plasticity_rate
-                if config.renderer_plasticity
-                else 0.0
-            ),
         )
     )
     actual_fingerprint = trial_summary["parameters"]["initial_checkpoint_fingerprint"]

@@ -4,28 +4,17 @@ import argparse
 import importlib
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
 
 import numpy as np
 
-from neuroacoustic_resonator.analysis.output_patterns import (
-    OutputPatternHistory,
-    protocol_pattern_signature,
-)
-from neuroacoustic_resonator.analysis.pattern_detector import TemporalPatternDetector
-from neuroacoustic_resonator.analysis.pattern_plasticity import (
-    PatternGuidedPlasticityConfig,
-    PatternPlasticityDecision,
-    summarize_plasticity_decisions,
-)
 from neuroacoustic_resonator.audio.conversation import (
     ConversationProtocolStream,
     drive_utterance,
     render_field_response,
 )
-from neuroacoustic_resonator.audio.diagnostics import summarize_pattern_audio
 from neuroacoustic_resonator.audio.input import (
     WavInputDrive,
     extract_audio_array_features,
@@ -38,6 +27,7 @@ from neuroacoustic_resonator.audio.timing import steps_for_duration
 from neuroacoustic_resonator.configuration import SimulationConfig
 from neuroacoustic_resonator.core.regions import RegionMasks
 from neuroacoustic_resonator.encoding import ProtocolEncoder
+from neuroacoustic_resonator.protocol import PROTOCOL_VERSION
 
 
 class InputStreamLike(Protocol):
@@ -79,31 +69,10 @@ class LiveConversationConfig:
     input_hop_size: int = 512
     drive_strength: float = 0.45
     response_seconds: float = 1.5
-    min_response_seconds: float = 0.6
-    max_response_seconds: float = 3.0
-    input_peak_response_gain: float = 3.0
-    input_mean_response_gain: float = 1.0
-    fast_response_duration_gain: float = 120.0
-    event_response_duration_gain: float = 80.0
-    response_seed_gain: float = 0.65
-    response_seed_decay_seconds: float = 0.7
-    output_plasticity_rate: float = 0.02
-    output_frequency_plasticity_rate: float = 0.004
     warmup_steps: int = 100
     gain: float = 0.35
     carrier_frequency: float = 220.0
     frequency_scale: float = 1.0
-    response_threshold: float = 0.0
-    response_sensitivity: float = 900.0
-    pattern_voice_depth: float = 0.55
-    response_mix: float = 1.35
-    min_response_gain: float = 0.0
-    target_response_rms: float = 0.1
-    min_energy_gain: float = 0.65
-    max_energy_gain: float = 1.8
-    pattern_guided_plasticity: PatternGuidedPlasticityConfig = field(
-        default_factory=PatternGuidedPlasticityConfig
-    )
     start_rms: float = 0.015
     stop_rms: float = 0.008
     min_utterance_seconds: float = 0.2
@@ -113,7 +82,6 @@ class LiveConversationConfig:
     input_device: int | str | None = None
     output_device: int | str | None = None
     print_rms: bool = False
-    print_pattern_telemetry: bool = True
     rms_report_interval: float = 0.5
     idle_timeout_seconds: float | None = None
     record_dir: Path | None = None
@@ -141,21 +109,6 @@ class LiveConversationConfig:
         if self.response_seconds <= 0.0:
             msg = "response_seconds must be positive"
             raise ValueError(msg)
-        if self.min_response_seconds <= 0.0:
-            msg = "min_response_seconds must be positive"
-            raise ValueError(msg)
-        if self.max_response_seconds < self.min_response_seconds:
-            msg = "max_response_seconds must be at least min_response_seconds"
-            raise ValueError(msg)
-        if self.response_seed_decay_seconds <= 0.0:
-            msg = "response_seed_decay_seconds must be positive"
-            raise ValueError(msg)
-        if self.output_plasticity_rate < 0.0:
-            msg = "output_plasticity_rate must be non-negative"
-            raise ValueError(msg)
-        if self.output_frequency_plasticity_rate < 0.0:
-            msg = "output_frequency_plasticity_rate must be non-negative"
-            raise ValueError(msg)
         if self.warmup_steps < 0:
             msg = "warmup_steps must be non-negative"
             raise ValueError(msg)
@@ -167,30 +120,6 @@ class LiveConversationConfig:
             raise ValueError(msg)
         if self.frequency_scale <= 0.0:
             msg = "frequency_scale must be positive"
-            raise ValueError(msg)
-        if self.response_threshold < 0.0:
-            msg = "response_threshold must be non-negative"
-            raise ValueError(msg)
-        if self.response_sensitivity <= 0.0:
-            msg = "response_sensitivity must be positive"
-            raise ValueError(msg)
-        if self.pattern_voice_depth < 0.0:
-            msg = "pattern_voice_depth must be non-negative"
-            raise ValueError(msg)
-        if self.response_mix < 0.0:
-            msg = "response_mix must be non-negative"
-            raise ValueError(msg)
-        if not 0.0 <= self.min_response_gain <= 1.0:
-            msg = "min_response_gain must be between 0 and 1"
-            raise ValueError(msg)
-        if self.target_response_rms <= 0.0:
-            msg = "target_response_rms must be positive"
-            raise ValueError(msg)
-        if self.min_energy_gain <= 0.0:
-            msg = "min_energy_gain must be positive"
-            raise ValueError(msg)
-        if self.max_energy_gain < self.min_energy_gain:
-            msg = "max_energy_gain must be at least min_energy_gain"
             raise ValueError(msg)
         if self.start_rms < 0.0:
             msg = "start_rms must be non-negative"
@@ -239,22 +168,11 @@ class LiveConversationEngine:
             carrier_frequency=config.carrier_frequency,
             frequency_scale=config.frequency_scale,
             gain=config.gain,
-            response_threshold=config.response_threshold,
-            response_sensitivity=config.response_sensitivity,
-            pattern_voice_depth=config.pattern_voice_depth,
-            response_mix=config.response_mix,
-            min_response_gain=config.min_response_gain,
-            target_response_rms=config.target_response_rms,
-            min_energy_gain=config.min_energy_gain,
-            max_energy_gain=config.max_energy_gain,
         )
         self.protocol_stream = ConversationProtocolStream(
             ProtocolEncoder(
                 dt=sim_config.field.dt,
                 config=sim_config.protocol.to_encoder_config(),
-                detector=TemporalPatternDetector(
-                    sim_config.protocol.to_detector_config()
-                ),
             )
         )
         self.turns: list[dict[str, Any]] = []
@@ -262,12 +180,7 @@ class LiveConversationEngine:
             config.record_dir.mkdir(parents=True, exist_ok=True)
 
         for _ in range(config.warmup_steps):
-            frame = self.simulation.step()
-            self.protocol_stream.observe(
-                frame,
-                self.regions,
-                input_value=self.simulation.last_input_value,
-            )
+            self.protocol_stream.observe(self.simulation.step(), self.regions)
 
     def process_utterance(self, audio: np.ndarray, *, index: int) -> LiveTurnResult:
         samples = np.asarray(audio, dtype=np.float64).reshape(-1)
@@ -279,102 +192,38 @@ class LiveConversationEngine:
             drive_strength=self.config.drive_strength,
         )
         drive = WavInputDrive(features, self.regions)
-        drive_result = drive_utterance(
+        input_frames = drive_utterance(
+            self.simulation, self.protocol_stream, self.regions, drive
+        )
+        input_end = len(self.protocol_stream.frames) - 1
+        response_steps = steps_for_duration(
+            self.config.response_seconds,
+            sample_rate=self.config.sample_rate,
+            frame_size=self.config.output_frame_size,
+        )
+        response_audio, response_frames = render_field_response(
             self.simulation,
             self.protocol_stream,
             self.regions,
-            features,
-            drive,
-        )
-        input_frame = (
-            drive_result.protocol_frames[-1]
-            if drive_result.protocol_frames
-            else self.protocol_stream.last_frame
-        )
-        if input_frame is None:
-            msg = "live conversation protocol stream has no frames"
-            raise RuntimeError(msg)
-        input_end_pattern = protocol_pattern_signature(input_frame)
-        planned_response_seconds = response_duration_for_live_input(
-            drive_result,
-            config=self.config,
-        )
-        response_steps = steps_for_duration(
-            planned_response_seconds,
-            sample_rate=self.config.sample_rate,
-            frame_size=self.config.output_frame_size,
-        )
-        response_pattern_history = OutputPatternHistory()
-        plasticity_decisions: list[PatternPlasticityDecision] = []
-        response_audio, response_scores, response_protocol_frames = (
-            render_field_response(
-                self.simulation,
-                self.protocol_stream,
-                self.regions,
-                self.renderer,
-                response_steps=response_steps,
-                initial_response_score=drive_result.response_seed
-                * self.config.response_seed_gain,
-                seed_decay_seconds=self.config.response_seed_decay_seconds,
-                sample_rate=self.config.sample_rate,
-                output_plasticity_rate=self.config.output_plasticity_rate,
-                output_frequency_plasticity_rate=self.config.output_frequency_plasticity_rate,
-                pattern_history=response_pattern_history,
-                pattern_guided_plasticity=self.config.pattern_guided_plasticity,
-                plasticity_decisions=plasticity_decisions,
-            )
-        )
-        response_frame = (
-            response_protocol_frames[-1]
-            if response_protocol_frames
-            else self.protocol_stream.last_frame
-        )
-        if response_frame is None:
-            msg = "live conversation protocol stream has no response frames"
-            raise RuntimeError(msg)
-        response_end_pattern = protocol_pattern_signature(response_frame)
-        response_audio_diagnostics = summarize_pattern_audio(
-            response_audio,
-            response_protocol_frames,
-            sample_rate=self.config.sample_rate,
-            frame_size=self.config.output_frame_size,
+            self.renderer,
+            response_steps=response_steps,
         )
         summary: dict[str, Any] = {
             "index": index,
             "input_samples": int(samples.size),
-            "input_duration_seconds": float(samples.size / self.config.sample_rate),
+            "input_duration_seconds": samples.size / self.config.sample_rate,
             "input_frames": features.frame_count,
-            "peak_input_value": float(np.max(drive_result.input_values)),
-            "mean_input_value": float(np.mean(drive_result.input_values)),
-            "peak_input_fast_response_score": float(
-                np.max(drive_result.fast_response_scores)
-            ),
-            "peak_input_event_score": float(np.max(drive_result.event_scores)),
-            "initial_response_seed": float(
-                drive_result.response_seed * self.config.response_seed_gain
-            ),
-            "planned_response_seconds": planned_response_seconds,
+            "peak_input_value": float(np.max(features.drive)),
+            "mean_input_value": float(np.mean(features.drive)),
+            "planned_response_seconds": self.config.response_seconds,
             "response_steps": response_steps,
-            "response_duration_seconds": float(
-                response_steps * self.config.output_frame_size / self.config.sample_rate
-            ),
-            "peak_response_score": float(np.max(response_scores)),
-            "mean_response_score": float(np.mean(response_scores)),
-            "input_output_pattern_history": drive_result.output_pattern_summary,
-            "response_output_pattern_history": response_pattern_history.summary(),
-            "protocol_version": response_frame.version,
-            "input_protocol_frames": len(drive_result.protocol_frames),
-            "response_protocol_frames": len(response_protocol_frames),
-            "input_end_protocol_sequence": input_frame.sequence,
-            "response_end_protocol_sequence": response_frame.sequence,
-            "response_pattern_audio_diagnostics": response_audio_diagnostics,
-            "pattern_guided_plasticity": summarize_plasticity_decisions(
-                plasticity_decisions
-            ),
-            "input_end_output_pattern": input_end_pattern.to_dict(),
-            "response_end_output_pattern": response_end_pattern.to_dict(),
+            "response_duration_seconds": response_audio.size / self.config.sample_rate,
+            "protocol_version": PROTOCOL_VERSION,
+            "input_protocol_frames": input_frames,
+            "response_protocol_frames": response_frames,
+            "input_end_protocol_sequence": input_end,
+            "response_end_protocol_sequence": len(self.protocol_stream.frames) - 1,
         }
-        summary["pattern_telemetry"] = live_turn_pattern_telemetry(summary)
         if self.config.record_dir is not None:
             input_path = self.config.record_dir / f"turn_{index:03d}_input.wav"
             response_path = self.config.record_dir / f"turn_{index:03d}_response.wav"
@@ -400,30 +249,6 @@ class LiveConversationEngine:
             "turn_count": len(self.turns),
             "turns": self.turns,
         }
-
-
-def response_duration_for_live_input(
-    drive_result: Any,
-    *,
-    config: LiveConversationConfig,
-) -> float:
-    input_scores = drive_result.input_values
-    fast_scores = drive_result.fast_response_scores
-    event_scores = drive_result.event_scores
-    peak = float(np.max(input_scores)) if input_scores.size else 0.0
-    mean = float(np.mean(input_scores)) if input_scores.size else 0.0
-    mean_fast = float(np.mean(fast_scores)) if fast_scores.size else 0.0
-    mean_event = float(np.mean(event_scores)) if event_scores.size else 0.0
-    duration = (
-        config.response_seconds
-        + peak * config.input_peak_response_gain
-        + mean * config.input_mean_response_gain
-        + mean_fast * config.fast_response_duration_gain
-        + mean_event * config.event_response_duration_gain
-    )
-    return float(
-        np.clip(duration, config.min_response_seconds, config.max_response_seconds)
-    )
 
 
 def record_utterance(
@@ -514,21 +339,8 @@ def live_config_parameters(config: LiveConversationConfig) -> dict[str, Any]:
         "input_hop_size": config.input_hop_size,
         "drive_strength": config.drive_strength,
         "response_seconds": config.response_seconds,
-        "min_response_seconds": config.min_response_seconds,
-        "max_response_seconds": config.max_response_seconds,
-        "output_plasticity_rate": config.output_plasticity_rate,
-        "output_frequency_plasticity_rate": config.output_frequency_plasticity_rate,
         "carrier_frequency": config.carrier_frequency,
         "frequency_scale": config.frequency_scale,
-        "pattern_voice_depth": config.pattern_voice_depth,
-        "response_mix": config.response_mix,
-        "min_response_gain": config.min_response_gain,
-        "target_response_rms": config.target_response_rms,
-        "min_energy_gain": config.min_energy_gain,
-        "max_energy_gain": config.max_energy_gain,
-        "pattern_guided_plasticity": config.pattern_guided_plasticity.enabled,
-        "pattern_guided_output_gain": config.pattern_guided_plasticity.output_gain,
-        "pattern_guided_assoc_gain": config.pattern_guided_plasticity.assoc_gain,
         "start_rms": config.start_rms,
         "stop_rms": config.stop_rms,
         "silence_seconds": config.silence_seconds,
@@ -537,7 +349,6 @@ def live_config_parameters(config: LiveConversationConfig) -> dict[str, Any]:
         "input_device": config.input_device,
         "output_device": config.output_device,
         "print_rms": config.print_rms,
-        "print_pattern_telemetry": config.print_pattern_telemetry,
         "idle_timeout_seconds": config.idle_timeout_seconds,
         "record_dir": str(config.record_dir) if config.record_dir is not None else None,
     }
@@ -548,36 +359,6 @@ def write_live_summary(path: str | Path, summary: dict[str, Any]) -> Path:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return output
-
-
-def live_turn_pattern_telemetry(summary: dict[str, Any]) -> dict[str, Any]:
-    response_history = summary["response_output_pattern_history"]
-    diagnostics = summary["response_pattern_audio_diagnostics"]["overall"]
-    return {
-        "active_pattern_label": response_history["active_dominant_label"],
-        "dominant_pattern_label": response_history["dominant_label"],
-        "pattern_confidence": response_history["mean_confidence"],
-        "peak_activation": response_history["peak_activation"],
-        "peak_activation_label": response_history["peak_activation_label"],
-        "peak_response_score": summary["peak_response_score"],
-        "response_audio_rms": diagnostics["rms"],
-        "response_audio_spectral_centroid_hz": diagnostics["spectral_centroid_hz"],
-        "response_duration_seconds": summary["response_duration_seconds"],
-    }
-
-
-def format_live_pattern_telemetry(telemetry: dict[str, Any]) -> str:
-    label = telemetry["active_pattern_label"] or telemetry["dominant_pattern_label"]
-    if label is None:
-        label = "none"
-    return (
-        "pattern="
-        f"{label} "
-        f"confidence={telemetry['pattern_confidence']:.3f} "
-        f"peak={telemetry['peak_response_score']:.6f} "
-        f"rms={telemetry['response_audio_rms']:.4f} "
-        f"centroid={telemetry['response_audio_spectral_centroid_hz']:.1f}Hz"
-    )
 
 
 def make_sounddevice() -> SoundDeviceLike:
@@ -621,15 +402,7 @@ def run_live_conversation(
                 blocking=True,
                 device=config.output_device,
             )
-            print(
-                "Responded: "
-                f"{result.summary['response_duration_seconds']:.2f}s "
-                f"seed={result.summary['initial_response_seed']:.6f}"
-            )
-            if config.print_pattern_telemetry:
-                print(
-                    format_live_pattern_telemetry(result.summary["pattern_telemetry"])
-                )
+            print(f"Responded: {result.summary['response_duration_seconds']:.2f}s")
             turn_index += 1
     except KeyboardInterrupt:
         pass
@@ -655,12 +428,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input-hop-size", type=int, default=512)
     parser.add_argument("--drive-strength", type=float, default=0.45)
     parser.add_argument("--response-seconds", type=float, default=1.5)
-    parser.add_argument("--min-response-seconds", type=float, default=0.6)
-    parser.add_argument("--max-response-seconds", type=float, default=3.0)
-    parser.add_argument("--output-plasticity-rate", type=float, default=0.02)
-    parser.add_argument("--output-frequency-plasticity-rate", type=float, default=0.004)
     parser.add_argument("--gain", type=float, default=0.35)
-    parser.add_argument("--pattern-voice-depth", type=float, default=0.55)
     parser.add_argument("--start-rms", type=float, default=0.015)
     parser.add_argument("--stop-rms", type=float, default=0.008)
     parser.add_argument("--silence-seconds", type=float, default=0.45)
@@ -669,11 +437,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input-device", default=None)
     parser.add_argument("--output-device", default=None)
     parser.add_argument("--print-rms", action="store_true")
-    parser.add_argument(
-        "--no-pattern-telemetry",
-        action="store_true",
-        help="Do not print per-turn active pattern telemetry.",
-    )
     parser.add_argument("--rms-report-interval", type=float, default=0.5)
     parser.add_argument("--idle-timeout-seconds", type=float, default=None)
     parser.add_argument("--record-dir", type=Path, default=None)
@@ -711,12 +474,7 @@ def main(argv: list[str] | None = None) -> int:
                 input_hop_size=args.input_hop_size,
                 drive_strength=args.drive_strength,
                 response_seconds=args.response_seconds,
-                min_response_seconds=args.min_response_seconds,
-                max_response_seconds=args.max_response_seconds,
-                output_plasticity_rate=args.output_plasticity_rate,
-                output_frequency_plasticity_rate=args.output_frequency_plasticity_rate,
                 gain=args.gain,
-                pattern_voice_depth=args.pattern_voice_depth,
                 start_rms=args.start_rms,
                 stop_rms=args.stop_rms,
                 silence_seconds=args.silence_seconds,
@@ -725,7 +483,6 @@ def main(argv: list[str] | None = None) -> int:
                 input_device=parse_device(args.input_device),
                 output_device=parse_device(args.output_device),
                 print_rms=args.print_rms,
-                print_pattern_telemetry=not args.no_pattern_telemetry,
                 rms_report_interval=args.rms_report_interval,
                 idle_timeout_seconds=args.idle_timeout_seconds,
                 record_dir=args.record_dir,

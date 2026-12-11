@@ -7,11 +7,9 @@ import numpy as np
 from scipy.io import wavfile  # type: ignore[import-untyped]
 
 from neuroacoustic_resonator.audio.conversation import (
-    UtteranceDriveResult,
     VoiceConversationConfig,
     main,
     render_voice_conversation,
-    response_duration_for_input,
 )
 from neuroacoustic_resonator.configuration import SimulationConfig
 from neuroacoustic_resonator.io.persistence import save_simulation_checkpoint
@@ -51,7 +49,6 @@ steps: 8
             response_seconds=0.1,
             pause_seconds=0.05,
             warmup_steps=2,
-            use_response_policy=False,
         )
     )
 
@@ -65,28 +62,14 @@ steps: 8
     assert summary["session"]["total_input_audio_seconds"] == 2 * 256 / 8_000
     assert summary["session"]["total_response_audio_seconds"] == 2 * 0.1
     assert summary["session"]["strongest_input_index"] in {1, 2}
-    assert summary["session"]["strongest_response_index"] in {1, 2}
     assert len(summary["utterances"]) == 2
     assert summary["utterances"][0]["peak_input_value"] > 0.0
-    assert summary["utterances"][0]["peak_input_fast_response_score"] >= 0.0
-    assert summary["utterances"][0]["peak_input_event_score"] >= 0.0
-    assert summary["utterances"][0]["initial_response_seed"] >= 0.0
-    assert summary["utterances"][0]["input_output_pattern_history"]["frames"] > 0
-    assert summary["utterances"][0]["response_output_pattern_history"]["frames"] > 0
-    diagnostics = summary["utterances"][0]["response_pattern_audio_diagnostics"]
-    assert diagnostics["frames"] > 0
-    assert diagnostics["overall"]["rms"] >= 0.0
-    assert diagnostics["by_pattern"]
-    plasticity = summary["utterances"][0]["pattern_guided_plasticity"]
-    assert plasticity["frames"] > 0
-    assert plasticity["mean_output_signal"] >= 0.0
-    assert "label" in summary["utterances"][0]["input_end_output_pattern"]
-    assert "features" in summary["utterances"][0]["response_end_output_pattern"]
+    assert all(
+        turn["response_duration_seconds"] == 0.1 for turn in summary["utterances"]
+    )
+    assert all(turn["response_protocol_frames"] == 10 for turn in summary["utterances"])
     assert summary["utterances"][0]["mixed_input_audio_seconds"] == 256 / 8_000
     assert summary["parameters"]["include_input_audio"] is True
-    assert summary["parameters"]["response_seed_gain"] == 0.65
-    assert summary["parameters"]["output_plasticity_rate"] == 0.02
-    assert summary["parameters"]["pattern_voice_depth"] == 0.55
     assert loaded["output_wav"] == str(output)
     assert "session" in loaded
 
@@ -123,7 +106,6 @@ steps: 4
             pause_seconds=0.0,
             warmup_steps=2,
             include_input_audio=False,
-            use_response_policy=False,
         )
     )
 
@@ -172,7 +154,6 @@ steps: 4
                     pause_seconds=0.0,
                     warmup_steps=0,
                     include_input_audio=False,
-                    use_response_policy=False,
                 )
             )
         )
@@ -185,7 +166,9 @@ steps: 4
     )
 
 
-def test_render_voice_conversation_produces_audible_response(tmp_path) -> None:
+def test_render_voice_conversation_uses_output_even_between_protocol_frames(
+    tmp_path,
+) -> None:
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
         """
@@ -196,6 +179,8 @@ field:
 synthetic_input:
   enabled: false
 steps: 8
+protocol:
+  frame_interval_steps: 128
 """,
         encoding="utf-8",
     )
@@ -206,7 +191,7 @@ steps: 8
     output = tmp_path / "conversation.wav"
     summary_path = tmp_path / "conversation.json"
 
-    render_voice_conversation(
+    summary = render_voice_conversation(
         VoiceConversationConfig(
             config_path=config_path,
             input_wavs=(wav_path,),
@@ -218,16 +203,16 @@ steps: 8
             input_hop_size=64,
             response_seconds=0.1,
             pause_seconds=0.0,
+            include_input_audio=False,
             warmup_steps=2,
-            response_threshold=0.0,
-            response_sensitivity=900.0,
-            use_response_policy=False,
         )
     )
 
     with wave.open(str(output), "rb") as stream:
         samples = np.frombuffer(stream.readframes(stream.getnframes()), dtype=np.int16)
 
+    assert summary["protocol_frames"] == 0
+    assert samples.size == 800
     assert int(np.max(np.abs(samples))) > 0
 
 
@@ -273,60 +258,9 @@ steps: 4
             "0.0",
             "--input-mix-gain",
             "0.7",
-            "--fixed-response-duration",
         ]
     )
 
     assert exit_code == 0
     assert output.exists()
     assert summary.exists()
-
-
-def test_response_duration_policy_scales_with_input_strength(tmp_path) -> None:
-    config = VoiceConversationConfig(
-        config_path=tmp_path / "config.yaml",
-        input_wavs=(tmp_path / "voice.wav",),
-        response_seconds=0.5,
-        min_response_seconds=0.5,
-        max_response_seconds=2.0,
-        input_peak_response_gain=2.0,
-        input_mean_response_gain=1.0,
-    )
-
-    quiet = response_duration_for_input(np.asarray([0.0, 0.05]), config=config)
-    loud = response_duration_for_input(np.asarray([0.3, 0.5]), config=config)
-
-    assert quiet > 0.5
-    assert loud > quiet
-    assert loud <= 2.0
-
-
-def test_response_duration_policy_uses_field_response_profile(tmp_path) -> None:
-    config = VoiceConversationConfig(
-        config_path=tmp_path / "config.yaml",
-        input_wavs=(tmp_path / "voice.wav",),
-        response_seconds=0.5,
-        min_response_seconds=0.5,
-        max_response_seconds=2.0,
-        input_peak_response_gain=0.0,
-        input_mean_response_gain=0.0,
-        fast_response_duration_gain=100.0,
-        event_response_duration_gain=50.0,
-    )
-    quiet_profile = UtteranceDriveResult(
-        input_values=np.asarray([0.2, 0.2]),
-        fast_response_scores=np.asarray([0.0, 0.0]),
-        event_scores=np.asarray([0.0, 0.0]),
-    )
-    responsive_profile = UtteranceDriveResult(
-        input_values=np.asarray([0.2, 0.2]),
-        fast_response_scores=np.asarray([0.002, 0.004]),
-        event_scores=np.asarray([0.001, 0.003]),
-    )
-
-    quiet = response_duration_for_input(quiet_profile, config=config)
-    responsive = response_duration_for_input(responsive_profile, config=config)
-
-    assert quiet == 0.5
-    assert responsive > quiet
-    assert responsive <= 2.0

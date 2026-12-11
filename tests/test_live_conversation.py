@@ -8,7 +8,6 @@ import numpy as np
 from neuroacoustic_resonator.audio.live_conversation import (
     LiveConversationConfig,
     LiveConversationEngine,
-    format_live_pattern_telemetry,
     record_utterance,
 )
 
@@ -117,8 +116,6 @@ steps: 8
         input_frame_size=128,
         input_hop_size=64,
         response_seconds=0.1,
-        min_response_seconds=0.1,
-        max_response_seconds=0.2,
         warmup_steps=2,
     )
     audio = np.zeros(512, dtype=np.float64)
@@ -130,20 +127,8 @@ steps: 8
     assert result.index == 1
     assert result.response_audio.size > 0
     assert result.summary["peak_input_value"] > 0.0
-    assert result.summary["initial_response_seed"] >= 0.0
-    assert result.summary["input_output_pattern_history"]["frames"] > 0
-    assert result.summary["response_output_pattern_history"]["frames"] > 0
-    diagnostics = result.summary["response_pattern_audio_diagnostics"]
-    assert diagnostics["frames"] > 0
-    assert diagnostics["overall"]["spectral_centroid_hz"] >= 0.0
-    plasticity = result.summary["pattern_guided_plasticity"]
-    assert plasticity["frames"] > 0
-    assert plasticity["mean_output_signal"] >= 0.0
-    telemetry = result.summary["pattern_telemetry"]
-    assert "active_pattern_label" in telemetry
-    assert telemetry["response_audio_spectral_centroid_hz"] >= 0.0
-    assert "label" in result.summary["input_end_output_pattern"]
-    assert "features" in result.summary["response_end_output_pattern"]
+    assert result.response_audio.size == 800
+    assert result.summary["response_protocol_frames"] == 10
     assert engine.session_summary()["turn_count"] == 1
 
 
@@ -168,8 +153,6 @@ steps: 4
         input_frame_size=128,
         input_hop_size=64,
         response_seconds=0.1,
-        min_response_seconds=0.1,
-        max_response_seconds=0.1,
         warmup_steps=1,
         record_dir=record_dir,
     )
@@ -183,23 +166,6 @@ steps: 4
     assert (record_dir / "turn_001_response.wav").exists()
     assert result.summary["input_wav"] == str(record_dir / "turn_001_input.wav")
     assert result.summary["response_wav"] == str(record_dir / "turn_001_response.wav")
-
-
-def test_format_live_pattern_telemetry_includes_user_facing_metrics() -> None:
-    text = format_live_pattern_telemetry(
-        {
-            "active_pattern_label": "split",
-            "dominant_pattern_label": "idle",
-            "pattern_confidence": 0.7,
-            "peak_response_score": 0.012345,
-            "response_audio_rms": 0.05,
-            "response_audio_spectral_centroid_hz": 440.0,
-        }
-    )
-
-    assert "pattern=split" in text
-    assert "confidence=0.700" in text
-    assert "centroid=440.0Hz" in text
 
 
 def test_live_conversation_module_runs_cli_help() -> None:
