@@ -1,32 +1,34 @@
-# Neuroacoustic Resonator
+# 🎛️ Neuroacoustic Resonator
 
 [English](README.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · עברית
 
-[![CI](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/actions/workflows/ci.yml/badge.svg)](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/actions/workflows/ci.yml)
-[![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
 <div dir="rtl">
 
-שדה ניסיוני של מתנדים פאזיים מצומדים, עם חילוף חומרים מקומי ופלסטיות, המוזן
-בצליל. ניתן להקליט את מצבי השדה כזרמי Sound Protocol v0 ולהפוך אותם לצליל. זה
-אינו מודל שפה, והפרויקט אינו מדגים כרגע שפה, קוגניציה או מושגים אקוסטיים נלמדים.
+האם רשת של מתנדים מצומדים יכולה לזהות הקלטות חדשות של צלילים שכבר שמעה?
+מזינים צליל בקצה אחד ובודקים אם אחרי הפסקה נשאר בקצה האחר דפוס שאפשר לזהות.
 
-## מצב נוכחי
+## ⚙️ איך זה עובד?
 
-בשדה הנוכחי אות הקלט אינו מגיע לאזור הפלט. תגובת הפלט לכל גירוי זהה לבקרת
-השקט, וההפרעה דועכת פי 50–100 בכל עמודה. תוצאת הפיילוט הקודמת (<span dir="ltr">`0.542`</span>
-cross-seed balanced accuracy, תג <span dir="ltr">`v0-baseline`</span>) נבעה מהזנת הצליל ישירות לאזור
-האסוציאטיבי; בלעדיה גם השדה וגם שדה ללא צימוד אינם מראים אות
-([דוח](experiments/reports/2026-11-06-9748330.md)).
+הצליל משנה את הפאזות של המתנדים בקצה הקלט. כל מתנד משפיע על שכניו.
+בקצה הפלט, הסינתיסייזר מפיק צליל לפי התדר הממוצע ומידת ההתאמה בין הפאזות.
 
-## התקנה
+## 🧪 תוצאת הניסוי
+
+בבדיקה על רשת בגודל 32 × 32 בקומיט [471e6f7](https://github.com/ZapolyarnyDev/neuroacoustic-resonator/commit/471e6f76af7c675afdc8b4bd7937de21d3712648)
+היה אפשר להבחין בין ארבעה צלילים סינתטיים בקלט. בכל 24 ההשוואות
+מדידות הפלט היו זהות לאלה שהתקבלו בהרצה עם שקט. בניסוי מוקדם, כשהצליל
+הוזן ישירות למרכז הרשת, הדיוק המאוזן היה 0.542 (לעומת 0.25 בניחוש).
+
+[הניסוי עם בקרת השקט](experiments/reports/2026-11-06-9748330.md) · [הניסוי המוקדם](experiments/reports/2026-11-06-8e0a8d9.md)
+
+## ▶️ הרצה מקומית
 
 נדרשים Python 3.13,‏ [uv](https://docs.astral.sh/uv/) ו־[just](https://just.systems/).
+הריצו את הפקודות מתיקיית השורש של המאגר.
 
 </div>
 
-```bash
+```sh
 just sync
 just preview
 uv run neuroacoustic generate-stimuli --output outputs/stimuli/dev
@@ -35,14 +37,7 @@ just causal-run
 
 <div dir="rtl">
 
-תוצרים נוצרים ב־<span dir="ltr">`experiments/`</span> וב־<span dir="ltr">`outputs/`</span> ואינם נכנסים למאגר כברירת מחדל.
-
-## פקודות
-
-הריצו <span dir="ltr">`just`</span> כדי להציג את המתכונים הציבוריים הנוכחיים.
-
-## רישיון
-
-[MIT](LICENSE)
+לאחר יצירת קובצי ה־WAV, הריצו <span dir="ltr">`just causal-run`</span> כדי להשתמש בהם שוב.
+[שימוש בערכת צלילים אחרת](experiments/README.md).
 
 </div>
