@@ -6,54 +6,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-import numpy as np
-from scipy.io import wavfile  # type: ignore[import-untyped]
-
 from neuroacoustic_resonator.audio.conversation import (
     VoiceConversationConfig,
     render_voice_conversation,
 )
 
-SyntheticKind = Literal["tone", "pulse", "chirp", "noise", "silence"]
 TrialSplit = Literal["train", "validation", "test"]
-
-
-@dataclass(frozen=True)
-class SyntheticStimulusSpec:
-    label: str
-    kind: SyntheticKind
-    frequency_hz: float = 220.0
-    end_frequency_hz: float = 660.0
-    duration_seconds: float = 0.5
-    amplitude: float = 0.65
-    sample_rate: int = 8_000
-
-    def __post_init__(self) -> None:
-        if not self.label:
-            msg = "label must not be empty"
-            raise ValueError(msg)
-        if self.frequency_hz <= 0.0:
-            msg = "frequency_hz must be positive"
-            raise ValueError(msg)
-        if self.end_frequency_hz <= 0.0:
-            msg = "end_frequency_hz must be positive"
-            raise ValueError(msg)
-        if self.duration_seconds <= 0.0:
-            msg = "duration_seconds must be positive"
-            raise ValueError(msg)
-        if self.amplitude < 0.0:
-            msg = "amplitude must be non-negative"
-            raise ValueError(msg)
-        if self.sample_rate < 1:
-            msg = "sample_rate must be positive"
-            raise ValueError(msg)
 
 
 @dataclass(frozen=True)
 class CalibrationStimulus:
     label: str
     wav_path: Path
-    source_type: str = "wav"
+    source_type: str
+    stimulus_id: str
+    sha256: str
 
     def __post_init__(self) -> None:
         if not self.label:
@@ -85,7 +52,6 @@ class CalibrationTrial:
 @dataclass(frozen=True)
 class PatternCalibrationConfig:
     config_path: Path
-    synthetic_stimuli: tuple[SyntheticStimulusSpec, ...]
     output_dir: Path
     seed_roots: tuple[int, ...] = ()
     seed_splits: tuple[CalibrationSeedSplit, ...] = ()
@@ -100,9 +66,6 @@ class PatternCalibrationConfig:
     gain: float = 0.35
 
     def __post_init__(self) -> None:
-        if not self.synthetic_stimuli:
-            msg = "at least one stimulus is required"
-            raise ValueError(msg)
         if self.repeats < 1:
             msg = "repeats must be positive"
             raise ValueError(msg)
@@ -118,10 +81,6 @@ class PatternCalibrationConfig:
             raise ValueError(msg)
         if self.seed_splits and set(split_seeds) != set(self.seed_roots):
             msg = "seed_splits must assign every configured seed root exactly once"
-            raise ValueError(msg)
-        labels = [stimulus.label for stimulus in self.synthetic_stimuli]
-        if len(set(labels)) != len(labels):
-            msg = "stimulus labels must be unique"
             raise ValueError(msg)
         if self.sample_rate < 1:
             msg = "sample_rate must be positive"
@@ -244,6 +203,8 @@ def calibration_manifest_entry(
         "trial_id": trial.trial_id,
         "stimulus_label": trial.stimulus.label,
         "source_type": trial.stimulus.source_type,
+        "stimulus_id": trial.stimulus.stimulus_id,
+        "input_sha256": trial.stimulus.sha256,
         "input_wav": str(trial.stimulus.wav_path),
         "seed_root": trial.seed_root,
         "field_seed": trial.field_seed,
@@ -259,62 +220,6 @@ def trial_metadata_path(
     trial: CalibrationTrial,
 ) -> Path:
     return config.output_dir / f"{trial.trial_id}-metadata.json"
-
-
-def materialize_synthetic_stimuli(
-    config: PatternCalibrationConfig,
-) -> list[CalibrationStimulus]:
-    generated_dir = config.output_dir / "generated_inputs"
-    generated_dir.mkdir(parents=True, exist_ok=True)
-    stimuli: list[CalibrationStimulus] = []
-    for spec in config.synthetic_stimuli:
-        path = generated_dir / f"{safe_name(spec.label)}.wav"
-        write_synthetic_stimulus(path, spec)
-        stimuli.append(CalibrationStimulus(spec.label, path, source_type=spec.kind))
-    return stimuli
-
-
-def write_synthetic_stimulus(path: Path, spec: SyntheticStimulusSpec) -> Path:
-    audio = synthetic_stimulus_audio(spec)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    wavfile.write(path, spec.sample_rate, audio.astype(np.float32))
-    return path
-
-
-def synthetic_stimulus_audio(spec: SyntheticStimulusSpec) -> np.ndarray:
-    sample_count = max(1, round(spec.duration_seconds * spec.sample_rate))
-    time = np.arange(sample_count, dtype=np.float64) / spec.sample_rate
-    envelope = raised_cosine_envelope(sample_count)
-    if spec.kind == "tone":
-        audio = np.sin(2.0 * np.pi * spec.frequency_hz * time)
-    elif spec.kind == "pulse":
-        carrier = np.sin(2.0 * np.pi * spec.frequency_hz * time)
-        gate = (np.sin(2.0 * np.pi * 7.0 * time) > 0.35).astype(np.float64)
-        audio = carrier * gate
-    elif spec.kind == "chirp":
-        sweep = np.linspace(spec.frequency_hz, spec.end_frequency_hz, sample_count)
-        phase = 2.0 * np.pi * np.cumsum(sweep) / spec.sample_rate
-        audio = np.sin(phase)
-    elif spec.kind == "noise":
-        rng = np.random.default_rng(seed=stable_seed(spec.label))
-        audio = rng.normal(0.0, 1.0, sample_count)
-    elif spec.kind == "silence":
-        audio = np.zeros(sample_count, dtype=np.float64)
-    else:
-        msg = f"unsupported synthetic stimulus kind: {spec.kind}"
-        raise ValueError(msg)
-    return np.clip(spec.amplitude * envelope * audio, -1.0, 1.0)
-
-
-def raised_cosine_envelope(sample_count: int) -> np.ndarray:
-    if sample_count < 4:
-        return np.ones(sample_count, dtype=np.float64)
-    edge = max(1, sample_count // 20)
-    envelope = np.ones(sample_count, dtype=np.float64)
-    ramp = 0.5 - 0.5 * np.cos(np.linspace(0.0, np.pi, edge))
-    envelope[:edge] = ramp
-    envelope[-edge:] = ramp[::-1]
-    return envelope
 
 
 def write_calibration_manifest(
@@ -335,12 +240,3 @@ def write_trial_metadata(path: str | Path, metadata: dict[str, Any]) -> Path:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     return output
-
-
-def stable_seed(value: str) -> int:
-    return sum((index + 1) * ord(char) for index, char in enumerate(value)) % (2**32)
-
-
-def safe_name(value: str) -> str:
-    cleaned = "".join(char if char.isalnum() or char in "-_" else "-" for char in value)
-    return cleaned.strip("-") or "stimulus"

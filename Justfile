@@ -21,8 +21,8 @@ fmt:
     uv run ruff format .
 
 [group('research')]
-causal-run:
-    uv run neuroacoustic causal
+causal-run manifest="outputs/stimuli/dev/manifest.json":
+    uv run neuroacoustic causal --stimuli-manifest "{{manifest}}"
 
 [group('field')]
 preview:

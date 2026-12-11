@@ -1,20 +1,14 @@
 simulation_config: configs/field_only.yaml
-output_dir: experiments/controlled_equilibration/baseline
-output_manifest: experiments/controlled_equilibration/baseline/manifest.json
-output_pairs: experiments/controlled_equilibration/baseline/pairs.json
-output_embeddings: experiments/controlled_equilibration/baseline/causal_embeddings.csv
-output_summary: experiments/logs/controlled_equilibration_baseline.json
-seed_roots:
-  - 101
-  - 401
-  - 601
+output_dir: experiments/controlled_equilibration/dev
+output_manifest: experiments/controlled_equilibration/dev/manifest.json
+output_pairs: experiments/controlled_equilibration/dev/pairs.json
+output_embeddings: experiments/controlled_equilibration/dev/causal_embeddings.csv
+output_summary: experiments/logs/controlled_equilibration_dev.json
+seed_roots: [101, 102, 103, 104, 105, 106, 107, 108, 401, 402, 403, 404, 405, 406, 407, 408, 601, 602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612, 613, 614, 615, 616]
 splits:
-  train:
-    - 101
-  validation:
-    - 401
-  test:
-    - 601
+  train: [101, 102, 103, 104, 105, 106, 107, 108]
+  validation: [401, 402, 403, 404, 405, 406, 407, 408]
+  test: [601, 602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612, 613, 614, 615, 616]
 repeats: 2
 sample_rate: 8000
 output_frame_size: 256
@@ -26,28 +20,3 @@ gain: 0.35
 equilibration:
   neutral_steps: 512
   phase_damping: 0.2
-stimuli:
-  - label: silence
-    kind: silence
-    duration_seconds: 0.5
-    amplitude: 0.0
-  - label: tone-220
-    kind: tone
-    frequency_hz: 220.0
-    duration_seconds: 0.5
-    amplitude: 0.65
-  - label: chirp-180-720
-    kind: chirp
-    frequency_hz: 180.0
-    end_frequency_hz: 720.0
-    duration_seconds: 0.5
-    amplitude: 0.65
-  - label: pulse-330
-    kind: pulse
-    frequency_hz: 330.0
-    duration_seconds: 0.5
-    amplitude: 0.65
-  - label: noise
-    kind: noise
-    duration_seconds: 0.5
-    amplitude: 0.35

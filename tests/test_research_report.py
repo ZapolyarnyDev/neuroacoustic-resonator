@@ -113,7 +113,7 @@ def test_write_research_report_names_file_by_date_and_commit(
     config_path = tmp_path / "controlled.yaml"
     config_path.write_text(
         config_text.replace(
-            "output_summary: experiments/logs/controlled_equilibration_baseline.json",
+            "output_summary: experiments/logs/controlled_equilibration_dev.json",
             f"output_summary: {summary_path.as_posix()}",
         ),
         encoding="utf-8",
@@ -139,7 +139,7 @@ def test_write_research_report_requires_provenance(tmp_path) -> None:
     config_path = tmp_path / "controlled.yaml"
     config_path.write_text(
         config_text.replace(
-            "output_summary: experiments/logs/controlled_equilibration_baseline.json",
+            "output_summary: experiments/logs/controlled_equilibration_dev.json",
             f"output_summary: {summary_path.as_posix()}",
         ),
         encoding="utf-8",

@@ -32,6 +32,7 @@
 ```sh
 just sync
 just preview
+uv run neuroacoustic generate-stimuli --output outputs/stimuli/dev
 just causal-run
 ```
 

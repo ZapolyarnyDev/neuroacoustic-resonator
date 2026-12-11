@@ -27,6 +27,10 @@ DELEGATED: dict[str, tuple[str, str]] = {
         "neuroacoustic_resonator.analysis.controlled_equilibration",
         "Paired stimulus/control corpus from equilibrated checkpoints.",
     ),
+    "generate-stimuli": (
+        "neuroacoustic_resonator.analysis.stimuli",
+        "Generate a reproducible WAV stimulus set.",
+    ),
     "report": (
         "neuroacoustic_resonator.analysis.research_report",
         "Write the key report for the current commit.",

@@ -28,15 +28,15 @@ from neuroacoustic_resonator.io.persistence import (
 )
 
 
-def test_small_controlled_corpus_fixes_30_branches() -> None:
+def test_development_corpus_keeps_seed_groups_separate() -> None:
     config = ControlledEquilibrationCorpusConfig.from_file(
         "configs/controlled_equilibration.yaml"
     )
 
-    assert config.seed_roots == (101, 401, 601)
+    assert config.splits.train == tuple(range(101, 109))
+    assert config.splits.validation == tuple(range(401, 409))
+    assert config.splits.test == tuple(range(601, 617))
     assert config.repeats == 2
-    assert len(config.stimuli) == 5
-    assert len(config.seed_roots) * config.repeats * len(config.stimuli) == 30
     assert config.equilibration.neutral_steps == 512
 
 
@@ -113,19 +113,19 @@ def test_leave_one_seed_root_out_classification_uses_all_roots(tmp_path) -> None
     )
     config_text = (
         config_text.replace(
-            "output_dir: experiments/controlled_equilibration/baseline",
+            "output_dir: experiments/controlled_equilibration/dev",
             f"output_dir: {tmp_path.as_posix()}",
         )
         .replace(
-            "output_embeddings: experiments/controlled_equilibration/baseline/causal_embeddings.csv",
+            "output_embeddings: experiments/controlled_equilibration/dev/causal_embeddings.csv",
             f"output_embeddings: {embeddings.as_posix()}",
         )
         .replace(
-            "output_pairs: experiments/controlled_equilibration/baseline/pairs.json",
+            "output_pairs: experiments/controlled_equilibration/dev/pairs.json",
             f"output_pairs: {(tmp_path / 'missing-pairs.json').as_posix()}",
         )
         .replace(
-            "output_summary: experiments/logs/controlled_equilibration_baseline.json",
+            "output_summary: experiments/logs/controlled_equilibration_dev.json",
             f"output_summary: {summary_path.as_posix()}",
         )
     )

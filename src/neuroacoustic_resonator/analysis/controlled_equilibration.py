@@ -10,10 +10,7 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from neuroacoustic_resonator.analysis.corpus_config import (
-    CorpusSplitsConfig,
-    CorpusStimulusConfig,
-)
+from neuroacoustic_resonator.analysis.corpus_config import CorpusSplitsConfig
 from neuroacoustic_resonator.analysis.distinguishability_diagnostics import (
     diagnose_protocol_embeddings,
 )
@@ -24,12 +21,11 @@ from neuroacoustic_resonator.analysis.paired_causal_evidence import (
     evaluate_paired_causal_evidence,
 )
 from neuroacoustic_resonator.analysis.paired_trials import (
+    CalibrationStimulus,
     CalibrationTrial,
     PatternCalibrationConfig,
-    SyntheticStimulusSpec,
     calibration_manifest_entry,
     derive_trial_seed,
-    materialize_synthetic_stimuli,
     run_calibration_trial,
     write_calibration_manifest,
 )
@@ -44,9 +40,13 @@ from neuroacoustic_resonator.analysis.protocol_embeddings import (
     temporal_statistics,
     write_embedding_rows,
 )
-from neuroacoustic_resonator.analysis.provenance import collect_provenance
+from neuroacoustic_resonator.analysis.provenance import collect_provenance, file_sha256
 from neuroacoustic_resonator.analysis.regional_causal_representations import (
     analyze_regional_causal_representations,
+)
+from neuroacoustic_resonator.analysis.stimuli import (
+    SOUND_CLASSES,
+    read_stimulus_manifest,
 )
 from neuroacoustic_resonator.configuration import SimulationConfig
 from neuroacoustic_resonator.core.equilibration import (
@@ -93,20 +93,13 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
     equilibration: EquilibrationConfigModel = Field(
         default_factory=EquilibrationConfigModel
     )
-    stimuli: tuple[CorpusStimulusConfig, ...] = Field(min_length=2)
 
     @model_validator(mode="after")
     def validate_experiment(self) -> Self:
-        labels = [stimulus.label for stimulus in self.stimuli]
-        kinds = [stimulus.kind for stimulus in self.stimuli]
-        if len(set(labels)) != len(labels):
-            msg = "stimulus labels must be unique"
-            raise ValueError(msg)
-        if kinds.count("silence") != 1:
-            msg = "controlled corpus requires exactly one silence control"
-            raise ValueError(msg)
         split_roots = [item.seed_root for item in self.splits.assignments()]
-        if set(split_roots) != set(self.seed_roots):
+        if len(set(split_roots)) != len(split_roots) or set(split_roots) != set(
+            self.seed_roots
+        ):
             msg = "splits must assign every seed root exactly once"
             raise ValueError(msg)
         if len(set(self.seed_roots)) != len(self.seed_roots):
@@ -123,18 +116,6 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
     def calibration_config(self) -> PatternCalibrationConfig:
         return PatternCalibrationConfig(
             config_path=self.simulation_config,
-            synthetic_stimuli=tuple(
-                SyntheticStimulusSpec(
-                    label=stimulus.label,
-                    kind=stimulus.kind,
-                    frequency_hz=stimulus.frequency_hz,
-                    end_frequency_hz=stimulus.end_frequency_hz,
-                    duration_seconds=stimulus.duration_seconds,
-                    amplitude=stimulus.amplitude,
-                    sample_rate=self.sample_rate,
-                )
-                for stimulus in self.stimuli
-            ),
             output_dir=self.output_dir,
             seed_roots=self.seed_roots,
             seed_splits=self.splits.assignments(),
@@ -152,12 +133,25 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
 
 def run_controlled_equilibration_corpus(
     config_path: str | Path,
+    stimuli_manifest: Path,
     *,
     permutation_samples: int = 10_000,
     bootstrap_samples: int = 5_000,
 ) -> dict[str, Any]:
     config = ControlledEquilibrationCorpusConfig.from_file(config_path)
-    checkpoints, manifest, pairs = simulate_paired_corpus(config)
+    manifest_info = {
+        "path": stimuli_manifest.as_posix(),
+        "sha256": file_sha256(stimuli_manifest),
+    }
+    checkpoints, manifest, pairs = simulate_paired_corpus(config, stimuli_manifest)
+    run_summary = {
+        "config": str(config_path),
+        "stimuli_manifest": manifest_info,
+        "branch_trials": len(manifest),
+        "causal_pairs": len(pairs),
+        "checkpoints": len(checkpoints),
+        "fingerprints_verified": True,
+    }
     if not embeddings_have_signal(config.output_embeddings):
         return record_no_signal(
             config,
@@ -167,13 +161,7 @@ def run_controlled_equilibration_corpus(
                 "permutation_samples": permutation_samples,
                 "bootstrap_samples": bootstrap_samples,
             },
-            summary={
-                "config": str(config_path),
-                "branch_trials": len(manifest),
-                "causal_pairs": len(pairs),
-                "checkpoints": len(checkpoints),
-                "fingerprints_verified": True,
-            },
+            summary=run_summary,
         )
     active_manifest = config.output_dir / "active_branches_manifest.json"
     write_json(
@@ -226,11 +214,7 @@ def run_controlled_equilibration_corpus(
     causal_variance = causal_diagnostics["variance"]["aggregate"]
     causal_distances = causal_diagnostics["distances"]
     report = {
-        "config": str(config_path),
-        "branch_trials": len(manifest),
-        "causal_pairs": len(pairs),
-        "checkpoints": len(checkpoints),
-        "fingerprints_verified": True,
+        **run_summary,
         "absolute": absolute_variance,
         "causal_difference": causal_variance,
         "field_seed_variance_reduction_fraction": variance_reduction(
@@ -281,14 +265,15 @@ def run_controlled_equilibration_corpus(
 
 def simulate_paired_corpus(
     config: ControlledEquilibrationCorpusConfig,
+    stimuli_manifest: Path,
 ) -> tuple[
     dict[tuple[int, int], dict[str, Any]],
     list[dict[str, Any]],
     list[dict[str, Any]],
 ]:
+    stimuli_by_root = assign_stimuli(config, stimuli_manifest)
     config.output_dir.mkdir(parents=True, exist_ok=True)
     calibration = config.calibration_config()
-    stimuli = materialize_synthetic_stimuli(calibration)
     splits = {item.seed_root: item.split for item in config.splits.assignments()}
     checkpoints = create_equilibrated_checkpoints(
         config,
@@ -296,13 +281,13 @@ def simulate_paired_corpus(
     )
     manifest: list[dict[str, Any]] = []
     by_checkpoint: dict[str, dict[str, dict[str, Any]]] = {}
-    for stimulus in stimuli:
-        for seed_root in config.seed_roots:
+    for seed_root, stimuli in stimuli_by_root.items():
+        for stimulus in stimuli:
             for repeat_index in range(1, config.repeats + 1):
                 checkpoint = checkpoints[(seed_root, repeat_index)]
                 trial = CalibrationTrial(
                     trial_id=(
-                        f"{safe_label(stimulus.label)}-s{seed_root}-r{repeat_index:02d}"
+                        f"{stimulus.stimulus_id}-s{seed_root}-r{repeat_index:02d}"
                     ),
                     stimulus=stimulus,
                     seed_root=seed_root,
@@ -323,10 +308,10 @@ def simulate_paired_corpus(
                 }
                 manifest.append(entry)
                 by_checkpoint.setdefault(checkpoint["fingerprint"], {})[
-                    stimulus.label
+                    stimulus.source_type
                 ] = entry
     write_calibration_manifest(config.output_manifest, manifest)
-    pairs = build_pair_manifest(config, by_checkpoint)
+    pairs = build_pair_manifest(by_checkpoint)
     write_json(config.output_pairs, pairs)
     extract_causal_embeddings(pairs, config.output_embeddings)
     return checkpoints, manifest, pairs
@@ -525,30 +510,55 @@ def create_equilibrated_checkpoints(
     return checkpoints
 
 
+def assign_stimuli(
+    config: ControlledEquilibrationCorpusConfig, path: Path
+) -> dict[int, tuple[CalibrationStimulus, ...]]:
+    manifest = read_stimulus_manifest(path, sample_rate=config.sample_rate)
+    stimuli = {
+        entry.id: CalibrationStimulus(
+            label=entry.kind,
+            wav_path=path.parent / f"{entry.id}.wav",
+            source_type=entry.kind,
+            stimulus_id=entry.id,
+            sha256=entry.sha256,
+        )
+        for entry in manifest.stimuli
+    }
+    silence = next(entry for entry in manifest.stimuli if entry.kind == "silence")
+    by_root: dict[int, tuple[CalibrationStimulus, ...]] = {}
+    for split, roots in config.splits.model_dump().items():
+        by_class = [
+            sorted(
+                entry.id
+                for entry in manifest.stimuli
+                if entry.split == split and entry.kind == kind
+            )
+            for kind in SOUND_CLASSES
+        ]
+        if any(len(ids) != len(roots) for ids in by_class):
+            msg = (
+                f"{split} needs exactly {len(roots)} WAVs per class (one per seed root)"
+            )
+            raise ValueError(msg)
+        for root, ids in zip(roots, zip(*by_class, strict=True), strict=True):
+            by_root[root] = (stimuli[silence.id], *(stimuli[item] for item in ids))
+    return by_root
+
+
 def build_pair_manifest(
-    config: ControlledEquilibrationCorpusConfig,
     by_checkpoint: dict[str, dict[str, dict[str, Any]]],
 ) -> list[dict[str, Any]]:
-    control_label = next(
-        stimulus.label for stimulus in config.stimuli if stimulus.kind == "silence"
-    )
     pairs: list[dict[str, Any]] = []
     for fingerprint, branches in sorted(by_checkpoint.items()):
-        control = branches.get(control_label)
-        if control is None:
-            msg = f"checkpoint {fingerprint} has no silence control"
-            raise ValueError(msg)
-        for stimulus in config.stimuli:
-            if stimulus.kind == "silence":
-                continue
-            branch = branches.get(stimulus.label)
-            if branch is None:
-                msg = f"checkpoint {fingerprint} has no {stimulus.label} branch"
-                raise ValueError(msg)
+        control = branches["silence"]
+        for kind in SOUND_CLASSES:
+            branch = branches[kind]
             pair = {
                 "pair_id": branch["trial_id"],
                 "stimulus_label": branch["stimulus_label"],
                 "source_type": branch["source_type"],
+                "stimulus_id": branch["stimulus_id"],
+                "input_sha256": branch["input_sha256"],
                 "seed_root": branch["seed_root"],
                 "field_seed": branch["field_seed"],
                 "repeat_index": branch["repeat_index"],
@@ -690,10 +700,6 @@ def require_int(value: dict[str, Any], key: str) -> int:
     return item
 
 
-def safe_label(value: str) -> str:
-    return "".join(character if character.isalnum() else "-" for character in value)
-
-
 def write_json(path: str | Path, value: Any) -> Path:
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -713,11 +719,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--permutation-samples", type=int, default=10_000)
     parser.add_argument("--bootstrap-samples", type=int, default=5_000)
     parser.add_argument("--analysis-only", action="store_true")
+    parser.add_argument(
+        "--stimuli-manifest", type=Path, help="Manifest of input WAV files."
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.analysis_only and args.stimuli_manifest is not None:
+        parser.error(
+            "--analysis-only uses existing artifacts and does not accept a stimulus manifest"
+        )
     if args.analysis_only:
         report = analyze_controlled_equilibration(
             args.config,
@@ -727,13 +741,17 @@ def main(argv: list[str] | None = None) -> int:
     else:
         from neuroacoustic_resonator.analysis.baselines import run_baselines
 
+        if args.stimuli_manifest is None:
+            parser.error("--stimuli-manifest is required for a simulation run")
         report = run_controlled_equilibration_corpus(
             args.config,
+            args.stimuli_manifest,
             permutation_samples=args.permutation_samples,
             bootstrap_samples=args.bootstrap_samples,
         )
         report["baselines"] = run_baselines(
             args.config,
+            args.stimuli_manifest,
             permutation_samples=args.permutation_samples,
             bootstrap_samples=args.bootstrap_samples,
         )

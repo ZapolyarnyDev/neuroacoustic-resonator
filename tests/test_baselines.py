@@ -66,7 +66,7 @@ def test_uncoupled_corpus_disables_coupling_and_isolates_outputs(tmp_path) -> No
     assert field["field"]["coupling_strength"] == 0.0
     assert corpus.output_dir == tmp_path / "uncoupled"
     assert corpus.output_summary == tmp_path / "uncoupled" / "summary.json"
-    assert corpus.stimuli == config.stimuli
+    assert corpus.splits == config.splits
     assert corpus.seed_roots == config.seed_roots
 
 

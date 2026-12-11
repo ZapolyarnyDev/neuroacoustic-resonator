@@ -1,31 +1,12 @@
 # Experiments
 
-Каталог содержит локальные protocol streams, checkpoints, WAV, таблицы, графики и
-статистические отчёты. Большие воспроизводимые артефакты не коммитятся.
-
-## Парный корпус stimulus/control
-
-Запустить paired stimulus/control corpus из общих equilibrated checkpoints:
-
-```text
+```sh
+uv run neuroacoustic generate-stimuli --output outputs/stimuli/dev
 just causal-run
 ```
 
-Команда создаёт 6 checkpoints, 30 ветвей и 24 causal pairs, затем рассчитывает
-absolute/causal diagnostics и checkpoint-aware evidence.
+Generate each stimulus set in an empty directory. To use a different set, run
+`just causal-run path/to/manifest.json`.
 
-Основные результаты:
-
-- `experiments/logs/controlled_equilibration_baseline.json` — общая сводка;
-- `experiments/controlled_equilibration/baseline/causal_evidence.json` — accuracy,
-  результаты по roots/checkpoints, bootstrap и permutation;
-- `experiments/controlled_equilibration/baseline/regional_causal_report.json` —
-  сравнение input, assoc, output и объединённого пространственно-временного отклика;
-- `experiments/controlled_equilibration/baseline/causal_diagnostics.png` — variance
-  decomposition и distance distributions.
-
-`experiments/reports/` — опубликованные отчёты.
-
-Команда также сравнивает результат с аудиопризнаками, входным воздействием и
-полем с отключёнными связями. Историческая версия пилота доступна в теге
-`v0-baseline`.
+Results are saved in `experiments/controlled_equilibration/dev/`.
+Published reports are in [reports/](reports/).

@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
+from math import prod
 from pathlib import Path
 from typing import Any
 
@@ -263,7 +264,7 @@ def checkpoint_clustered_bootstrap(
         list(product(checkpoints_by_root[root], repeat=len(checkpoints_by_root[root])))
         for root in roots
     ]
-    exhaustive_samples = int(np.prod([len(options) for options in root_resamples]))
+    exhaustive_samples = prod(len(options) for options in root_resamples)
     exhaustive = exhaustive_samples <= samples
     rng = np.random.default_rng(seed)
     if exhaustive:

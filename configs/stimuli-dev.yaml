@@ -1,0 +1,7 @@
+seed: 37031
+sample_rate: 8000
+duration_seconds: 0.5
+examples_per_class:
+  train: 8
+  validation: 8
+  test: 16

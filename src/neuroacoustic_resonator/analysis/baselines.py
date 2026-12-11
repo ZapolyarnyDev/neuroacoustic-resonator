@@ -193,6 +193,7 @@ def uncoupled_corpus_config(
 
 def run_baselines(
     config_path: str | Path,
+    stimuli_manifest: Path,
     *,
     permutation_samples: int = 10_000,
     bootstrap_samples: int = 5_000,
@@ -205,7 +206,7 @@ def run_baselines(
     uncoupled = ControlledEquilibrationCorpusConfig.from_file(
         uncoupled_corpus_config(config, output_dir / "uncoupled")
     )
-    simulate_paired_corpus(uncoupled)
+    simulate_paired_corpus(uncoupled, stimuli_manifest)
     report = {
         "field": field_result(field_summary),
         "drive": evaluate_input_baseline(
@@ -263,6 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("configs/controlled_equilibration.yaml"),
     )
+    parser.add_argument("--stimuli-manifest", type=Path, required=True)
     parser.add_argument("--permutation-samples", type=int, default=10_000)
     parser.add_argument("--bootstrap-samples", type=int, default=5_000)
     return parser
@@ -272,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     report = run_baselines(
         args.config,
+        args.stimuli_manifest,
         permutation_samples=args.permutation_samples,
         bootstrap_samples=args.bootstrap_samples,
     )
