@@ -24,7 +24,6 @@ from neuroacoustic_resonator.analysis.paired_trials import (
     CalibrationStimulus,
     CalibrationTrial,
     PatternCalibrationConfig,
-    calibration_manifest_entry,
     derive_trial_seed,
     run_calibration_trial,
     write_calibration_manifest,
@@ -85,8 +84,11 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
     repeats: int = Field(default=2, ge=1)
     sample_rate: int = Field(default=8_000, ge=1)
     output_frame_size: int = Field(default=256, ge=1)
-    input_frame_size: int = Field(default=256, ge=1)
+    input_frame_size: int = Field(default=256, ge=2)
     input_hop_size: int = Field(default=128, ge=1)
+    input_band_splits_hz: tuple[float, ...] = Field(
+        default=(250.0, 400.0, 650.0, 1_000.0), min_length=1
+    )
     drive_strength: float = Field(default=0.45, ge=0.0)
     response_seconds: float = Field(default=0.35, gt=0.0)
     gain: float = Field(default=0.35, ge=0.0)
@@ -105,6 +107,13 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
         if len(set(self.seed_roots)) != len(self.seed_roots):
             msg = "seed_roots must be unique"
             raise ValueError(msg)
+        if self.input_hop_size > self.input_frame_size:
+            msg = "input_hop_size must be no larger than input_frame_size"
+            raise ValueError(msg)
+        edges = (0.0, *self.input_band_splits_hz, self.sample_rate / 2.0)
+        if not np.all(np.diff(edges) > 0):
+            msg = "input_band_splits_hz must increase strictly between zero and Nyquist"
+            raise ValueError(msg)
         return self
 
     @classmethod
@@ -113,20 +122,28 @@ class ControlledEquilibrationCorpusConfig(BaseModel):
             value = yaml.safe_load(stream) or {}
         return cls.model_validate(value)
 
+    def with_output_dir(self, output_dir: Path) -> ControlledEquilibrationCorpusConfig:
+        return self.model_copy(
+            update={
+                "output_dir": output_dir,
+                "output_manifest": output_dir / "manifest.json",
+                "output_pairs": output_dir / "pairs.json",
+                "output_embeddings": output_dir / "causal_embeddings.csv",
+                "output_summary": output_dir / "summary.json",
+            }
+        )
+
     def calibration_config(self) -> PatternCalibrationConfig:
         return PatternCalibrationConfig(
             config_path=self.simulation_config,
             output_dir=self.output_dir,
-            seed_roots=self.seed_roots,
-            seed_splits=self.splits.assignments(),
-            repeats=self.repeats,
             sample_rate=self.sample_rate,
             output_frame_size=self.output_frame_size,
             input_frame_size=self.input_frame_size,
             input_hop_size=self.input_hop_size,
+            input_band_splits_hz=self.input_band_splits_hz,
             drive_strength=self.drive_strength,
             response_seconds=self.response_seconds,
-            warmup_steps=0,
             gain=self.gain,
         )
 
@@ -144,6 +161,11 @@ def run_controlled_equilibration_corpus(
         "sha256": file_sha256(stimuli_manifest),
     }
     checkpoints, manifest, pairs = simulate_paired_corpus(config, stimuli_manifest)
+    cut_config = config.with_output_dir(config.output_dir / "midline_cut")
+    cut_x = SimulationConfig.from_file(config.simulation_config).field.size // 2
+    _, cut_manifest, cut_pairs = simulate_paired_corpus(
+        cut_config, stimuli_manifest, checkpoints=checkpoints, cut_x=cut_x
+    )
     run_summary = {
         "config": str(config_path),
         "stimuli_manifest": manifest_info,
@@ -151,6 +173,13 @@ def run_controlled_equilibration_corpus(
         "causal_pairs": len(pairs),
         "checkpoints": len(checkpoints),
         "fingerprints_verified": True,
+        "pair_manifest": str(config.output_pairs),
+        "midline_cut": {
+            "cut_x": cut_x,
+            "branch_trials": len(cut_manifest),
+            "causal_pairs": len(cut_pairs),
+            "pair_manifest": str(cut_config.output_pairs),
+        },
     }
     if not embeddings_have_signal(config.output_embeddings):
         return record_no_signal(
@@ -266,6 +295,9 @@ def run_controlled_equilibration_corpus(
 def simulate_paired_corpus(
     config: ControlledEquilibrationCorpusConfig,
     stimuli_manifest: Path,
+    *,
+    checkpoints: dict[tuple[int, int], dict[str, Any]] | None = None,
+    cut_x: int | None = None,
 ) -> tuple[
     dict[tuple[int, int], dict[str, Any]],
     list[dict[str, Any]],
@@ -275,10 +307,8 @@ def simulate_paired_corpus(
     config.output_dir.mkdir(parents=True, exist_ok=True)
     calibration = config.calibration_config()
     splits = {item.seed_root: item.split for item in config.splits.assignments()}
-    checkpoints = create_equilibrated_checkpoints(
-        config,
-        splits,
-    )
+    if checkpoints is None:
+        checkpoints = create_equilibrated_checkpoints(config, splits)
     manifest: list[dict[str, Any]] = []
     by_checkpoint: dict[str, dict[str, dict[str, Any]]] = {}
     for seed_root, stimuli in stimuli_by_root.items():
@@ -295,14 +325,15 @@ def simulate_paired_corpus(
                     repeat_index=repeat_index,
                     split=splits[seed_root],
                 )
-                run_calibration_trial(
+                metadata = run_calibration_trial(
                     calibration,
                     trial,
                     initial_checkpoint=checkpoint["path"],
                     expected_checkpoint_fingerprint=checkpoint["fingerprint"],
+                    cut_x=cut_x,
                 )
                 entry = {
-                    **calibration_manifest_entry(trial, calibration),
+                    **metadata,
                     "checkpoint": str(checkpoint["path"]),
                     "checkpoint_fingerprint": checkpoint["fingerprint"],
                 }
@@ -559,6 +590,9 @@ def build_pair_manifest(
                 "source_type": branch["source_type"],
                 "stimulus_id": branch["stimulus_id"],
                 "input_sha256": branch["input_sha256"],
+                "cut_x": branch["cut_x"],
+                "stimulus_phases_npz": branch["output_phases_npz"],
+                "control_phases_npz": control["output_phases_npz"],
                 "seed_root": branch["seed_root"],
                 "field_seed": branch["field_seed"],
                 "repeat_index": branch["repeat_index"],
@@ -589,7 +623,7 @@ def validate_pair_entry(pair: dict[str, Any]) -> None:
         if metadata.get("checkpoint_fingerprint") != expected:
             msg = "paired branch fingerprint mismatch"
             raise ValueError(msg)
-        for key in ("seed_root", "field_seed", "repeat_index", "split"):
+        for key in ("seed_root", "field_seed", "repeat_index", "split", "cut_x"):
             if metadata.get(key) != pair.get(key):
                 msg = f"paired branch mismatch for {key}"
                 raise ValueError(msg)

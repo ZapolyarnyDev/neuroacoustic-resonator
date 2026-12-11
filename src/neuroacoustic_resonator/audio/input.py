@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 from scipy.io import wavfile  # type: ignore[import-untyped]
 
-from neuroacoustic_resonator.core.field import OscillatorField
+from neuroacoustic_resonator.audio.timing import steps_covering
+from neuroacoustic_resonator.core.field import FloatArray, OscillatorField
 from neuroacoustic_resonator.core.regions import RegionMasks
 
 
@@ -91,6 +92,7 @@ def extract_channel_audio_features(
     frame_size: int = 1024,
     hop_size: int = 512,
     bands: int = 8,
+    band_splits_hz: tuple[float, ...] = (),
 ) -> ChannelAudioFeatures:
     sample_rate, samples = wavfile.read(wav_path)
     return extract_channel_audio_array_features(
@@ -99,6 +101,7 @@ def extract_channel_audio_features(
         frame_size=frame_size,
         hop_size=hop_size,
         bands=bands,
+        band_splits_hz=band_splits_hz,
     )
 
 
@@ -109,6 +112,7 @@ def extract_channel_audio_array_features(
     frame_size: int = 1024,
     hop_size: int = 512,
     bands: int = 8,
+    band_splits_hz: tuple[float, ...] = (),
 ) -> ChannelAudioFeatures:
     if sample_rate < 1 or frame_size < 2 or hop_size < 1 or bands < 1:
         msg = "sample_rate, hop_size, bands must be positive; frame_size must exceed 1"
@@ -123,7 +127,15 @@ def extract_channel_audio_array_features(
     )
     spectrum = np.abs(np.fft.rfft(frames, axis=2))
     frequencies = np.fft.rfftfreq(frame_size, d=1.0 / sample_rate)
-    edges = np.linspace(0.0, sample_rate / 2.0, bands + 1)
+    edges = (
+        np.asarray((0.0, *band_splits_hz, sample_rate / 2.0), dtype=np.float64)
+        if band_splits_hz
+        else np.linspace(0.0, sample_rate / 2.0, bands + 1)
+    )
+    if not np.all(np.diff(edges) > 0):
+        msg = "band splits must increase strictly between zero and Nyquist"
+        raise ValueError(msg)
+    bands = len(edges) - 1
     energies = np.zeros((*spectrum.shape[:2], bands), dtype=np.float64)
     for band in range(bands):
         selected = (frequencies >= edges[band]) & (
@@ -155,6 +167,55 @@ class WavInputDrive:
         if value != 0.0:
             field.apply_phase_impulse(self.regions.input, value)
         return value
+
+
+class MultibandInputDrive:
+    def __init__(
+        self,
+        features: ChannelAudioFeatures,
+        regions: RegionMasks,
+        *,
+        dt: float,
+        strength: float,
+    ) -> None:
+        self.dt = dt
+        self.strength = strength
+        self.input_mask = regions.input
+        bands = features.band_energy.shape[2]
+        rows = np.flatnonzero(np.any(regions.input, axis=1))
+        if bands > len(rows):
+            msg = "the input edge needs at least one row per audio band"
+            raise ValueError(msg)
+        self.row_bands = np.arange(len(rows), dtype=np.intp) * bands // len(rows)
+        self.rows = rows
+        self.duration_seconds = features.duration_seconds
+
+        # Integrate the hop-held energy over each field step, including the final partial hop.
+        starts = np.arange(features.frame_count) * features.hop_size
+        boundaries = np.append(starts, features.sample_count) / features.sample_rate
+        frames = features.band_energy.mean(axis=1)
+        integral = np.vstack(
+            (
+                np.zeros(bands),
+                np.cumsum(np.diff(boundaries)[:, None] * frames, axis=0),
+            )
+        )
+        steps = steps_covering(self.duration_seconds, dt)
+        times = np.arange(steps + 1) * dt
+        sampled = np.column_stack(
+            [np.interp(times, boundaries, band) for band in integral.T]
+        )
+        self.band_energy = np.maximum(0.0, np.diff(sampled, axis=0) / dt)
+
+    def apply(self, field: OscillatorField, step: int) -> float:
+        energy = self.band_energy[step]
+        if np.any(energy) and self.strength:
+            amounts: FloatArray = np.zeros(self.input_mask.shape, dtype=np.float64)
+            amounts[self.rows] = (energy[self.row_bands] * self.strength * self.dt)[
+                :, None
+            ]
+            field.apply_phase_pattern(amounts * self.input_mask)
+        return float(np.mean(energy) * self.strength * self.dt)
 
 
 def extract_audio_input_features(

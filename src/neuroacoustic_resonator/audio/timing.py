@@ -20,3 +20,8 @@ def steps_for_duration(
         raise ValueError(msg)
 
     return max(1, math.ceil(duration_seconds * sample_rate / frame_size))
+
+
+def steps_covering(duration_seconds: float, dt: float) -> int:
+    steps = duration_seconds / dt
+    return max(1, math.ceil(math.nextafter(steps, -math.inf)))

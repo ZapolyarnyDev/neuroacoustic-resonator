@@ -16,6 +16,7 @@ class GridTopology:
     shape: tuple[int, int]
     boundary_x: BoundaryMode = "periodic"
     boundary_y: BoundaryMode = "periodic"
+    cut_x: int | None = None
 
     def __post_init__(self) -> None:
         if len(self.shape) != 2 or any(size < 2 for size in self.shape):
@@ -26,6 +27,11 @@ class GridTopology:
             raise ValueError(msg)
         if self.boundary_y not in {"open", "periodic"}:
             msg = f"unsupported y boundary: {self.boundary_y!r}"
+            raise ValueError(msg)
+        if self.cut_x is not None and (
+            self.boundary_x != "open" or not 0 < self.cut_x < self.shape[1]
+        ):
+            msg = "cut_x must be between columns of a grid with an open x boundary"
             raise ValueError(msg)
 
     @classmethod
@@ -42,9 +48,11 @@ class GridTopology:
             boundary_y=boundary_y,
         )
 
-    def neighbor_count(self) -> FloatArray:
+    def neighbor_count(self, *, apply_cut: bool = True) -> FloatArray:
         count = np.zeros(self.shape, dtype=np.float64)
-        for _, valid in self._neighbors(np.ones(self.shape, dtype=np.float64)):
+        for _, valid in self._neighbors(
+            np.ones(self.shape, dtype=np.float64), apply_cut=apply_cut
+        ):
             count += valid
         return count
 
@@ -72,19 +80,24 @@ class GridTopology:
         if phase_lag == 0.0 and second_harmonic == 0.0 and forward_bias == 0.0:
             for neighbor, valid in self._neighbors(phase):
                 total += np.sin(neighbor - phase) * valid
-            return total / self.neighbor_count()
+            return total / self.neighbor_count(apply_cut=False)
 
         weights = (1.0, 1.0, 1.0 + forward_bias, 1.0 - forward_bias)
         norm = np.zeros(self.shape, dtype=np.float64)
-        for weight, (neighbor, valid) in zip(
-            weights, self._neighbors(phase), strict=True
+        neighbors = self._neighbors(phase)
+        # Keep the weight of surviving links fixed in the cut control.
+        normalization = (
+            neighbors if self.cut_x is None else self._neighbors(phase, apply_cut=False)
+        )
+        for weight, (neighbor, valid), (_, valid_uncut) in zip(
+            weights, neighbors, normalization, strict=True
         ):
             difference = neighbor - phase
             term = np.sin(difference - phase_lag)
             if second_harmonic != 0.0:
                 term = term + second_harmonic * np.sin(2.0 * difference)
             total += weight * term * valid
-            norm += weight * valid
+            norm += weight * valid_uncut
         return total / norm
 
     def local_phase_order(self, phase: FloatArray) -> FloatArray:
@@ -97,14 +110,23 @@ class GridTopology:
     def _neighbors(
         self,
         values: FloatArray,
+        *,
+        apply_cut: bool = True,
     ) -> tuple[tuple[FloatArray, BoolArray], ...]:
         self._require_shape(values)
-        return (
+        neighbors = (
             self._shift(values, axis=0, amount=1, boundary=self.boundary_y),
             self._shift(values, axis=0, amount=-1, boundary=self.boundary_y),
             self._shift(values, axis=1, amount=1, boundary=self.boundary_x),
             self._shift(values, axis=1, amount=-1, boundary=self.boundary_x),
         )
+        if apply_cut and self.cut_x is not None:
+            for (shifted, valid), column in zip(
+                neighbors[2:], (self.cut_x, self.cut_x - 1), strict=True
+            ):
+                shifted[:, column] = 0.0
+                valid[:, column] = False
+        return neighbors
 
     def _shift(
         self,

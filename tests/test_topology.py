@@ -134,3 +134,29 @@ def test_phase_lag_pulls_uniform_phases_by_minus_sine() -> None:
     coupling = topology.phase_coupling(np.full((4, 4), 1.2), phase_lag=0.3)
 
     np.testing.assert_allclose(coupling, -np.sin(0.3))
+
+
+def test_cut_removes_both_directions_without_renormalizing_surviving_links() -> None:
+    topology = GridTopology((8, 8), boundary_x="open", cut_x=4)
+    undivided = GridTopology((8, 8), boundary_x="open")
+    for start, changed_column, neighbor in ((4, 4, 3), (3, 3, 4)):
+        phase = np.zeros((8, 8))
+        phase[:, start] = np.pi / 2
+        for options in (
+            {},
+            {"phase_lag": 0.1, "second_harmonic": 0.2, "forward_bias": 0.25},
+        ):
+            silent = np.zeros_like(phase)
+            cut_difference = topology.phase_coupling(
+                phase, **options
+            ) - topology.phase_coupling(silent, **options)
+            intact_difference = undivided.phase_coupling(
+                phase, **options
+            ) - undivided.phase_coupling(silent, **options)
+            np.testing.assert_array_equal(cut_difference[:, neighbor], 0.0)
+            interior_neighbor = changed_column + (changed_column - neighbor)
+            np.testing.assert_array_equal(
+                cut_difference[:, interior_neighbor],
+                intact_difference[:, interior_neighbor],
+            )
+            assert np.any(intact_difference[:, neighbor] != 0.0)

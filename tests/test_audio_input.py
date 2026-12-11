@@ -130,3 +130,42 @@ def test_audio_input_main_writes_csv(tmp_path) -> None:
 
     assert exit_code == 0
     assert output_path.exists()
+
+
+def test_multiband_drive_keeps_wav_time_and_only_moves_input_cells() -> None:
+    from neuroacoustic_resonator.audio.input import (
+        MultibandInputDrive,
+        extract_channel_audio_array_features,
+    )
+    from neuroacoustic_resonator.core.field import FieldConfig, OscillatorField
+    from neuroacoustic_resonator.core.regions import RegionMasks
+
+    rate = 8_000
+    time = np.arange(809) / rate
+    dt = 0.02
+    regions = RegionMasks.from_size(8)
+    peaks = []
+    for frequency in (200, 800):
+        wave = np.sin(2 * np.pi * frequency * time)
+        features = extract_channel_audio_array_features(
+            wave,
+            sample_rate=rate,
+            frame_size=256,
+            hop_size=128,
+            band_splits_hz=(250, 400, 650, 1000),
+        )
+        drive = MultibandInputDrive(features, regions, dt=dt, strength=1.0)
+        peaks.append(int(np.argmax(drive.band_energy[2])))
+        assert len(drive.band_energy) == 6
+        np.testing.assert_allclose(
+            drive.band_energy[-1] * dt,
+            features.band_energy[-1, 0] * (len(time) / rate - 0.1),
+            atol=1e-16,
+        )
+        field = OscillatorField(FieldConfig(size=8, seed=2))
+        before = field.state.phase
+        drive.apply(field, 2)
+        after = field.state.phase
+        np.testing.assert_array_equal(before[~regions.input], after[~regions.input])
+        assert np.any(before[regions.input] != after[regions.input])
+    assert peaks == [0, 3]

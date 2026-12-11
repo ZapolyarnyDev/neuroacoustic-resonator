@@ -2,14 +2,34 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
+
 from neuroacoustic_resonator.audio.conversation import (
-    VoiceConversationConfig,
-    render_voice_conversation,
+    ConversationProtocolStream,
+    render_field_response,
+    validate_checkpoint_field_config,
 )
+from neuroacoustic_resonator.audio.input import (
+    MultibandInputDrive,
+    extract_channel_audio_features,
+)
+from neuroacoustic_resonator.audio.io import write_wav
+from neuroacoustic_resonator.audio.output import ProtocolReferenceRenderer
+from neuroacoustic_resonator.audio.timing import steps_covering
+from neuroacoustic_resonator.configuration import SimulationConfig
+from neuroacoustic_resonator.core.field import FloatArray
+from neuroacoustic_resonator.core.regions import RegionMasks
+from neuroacoustic_resonator.core.simulation import SimulationFrame
+from neuroacoustic_resonator.encoding import ProtocolEncoder
+from neuroacoustic_resonator.io.persistence import (
+    checkpoint_fingerprint,
+    load_simulation_checkpoint,
+)
+from neuroacoustic_resonator.protocol import PROTOCOL_VERSION, write_protocol_jsonl
 
 TrialSplit = Literal["train", "validation", "test"]
 
@@ -53,55 +73,33 @@ class CalibrationTrial:
 class PatternCalibrationConfig:
     config_path: Path
     output_dir: Path
-    seed_roots: tuple[int, ...] = ()
-    seed_splits: tuple[CalibrationSeedSplit, ...] = ()
-    repeats: int = 1
     sample_rate: int = 8_000
     output_frame_size: int = 256
     input_frame_size: int = 256
     input_hop_size: int = 128
+    input_band_splits_hz: tuple[float, ...] = (250.0, 400.0, 650.0, 1_000.0)
     drive_strength: float = 0.45
     response_seconds: float = 0.35
-    warmup_steps: int = 16
     gain: float = 0.35
 
     def __post_init__(self) -> None:
-        if self.repeats < 1:
-            msg = "repeats must be positive"
-            raise ValueError(msg)
-        if len(set(self.seed_roots)) != len(self.seed_roots):
-            msg = "seed_roots must be unique"
-            raise ValueError(msg)
-        if any(seed < 0 for seed in self.seed_roots):
-            msg = "seed_roots must be non-negative"
-            raise ValueError(msg)
-        split_seeds = [item.seed_root for item in self.seed_splits]
-        if len(set(split_seeds)) != len(split_seeds):
-            msg = "seed_splits must contain unique seed roots"
-            raise ValueError(msg)
-        if self.seed_splits and set(split_seeds) != set(self.seed_roots):
-            msg = "seed_splits must assign every configured seed root exactly once"
-            raise ValueError(msg)
         if self.sample_rate < 1:
             msg = "sample_rate must be positive"
             raise ValueError(msg)
         if self.output_frame_size < 1:
             msg = "output_frame_size must be positive"
             raise ValueError(msg)
-        if self.input_frame_size < 1:
-            msg = "input_frame_size must be positive"
+        if self.input_frame_size < 2:
+            msg = "input_frame_size must exceed one sample"
             raise ValueError(msg)
-        if self.input_hop_size < 1:
-            msg = "input_hop_size must be positive"
+        if not 1 <= self.input_hop_size <= self.input_frame_size:
+            msg = "input_hop_size must be positive and no larger than input_frame_size"
             raise ValueError(msg)
         if self.drive_strength < 0.0:
             msg = "drive_strength must be non-negative"
             raise ValueError(msg)
         if self.response_seconds <= 0.0:
             msg = "response_seconds must be positive"
-            raise ValueError(msg)
-        if self.warmup_steps < 0:
-            msg = "warmup_steps must be non-negative"
             raise ValueError(msg)
         if self.gain < 0.0:
             msg = "gain must be non-negative"
@@ -112,73 +110,100 @@ def run_calibration_trial(
     config: PatternCalibrationConfig,
     trial: CalibrationTrial,
     *,
-    initial_checkpoint: Path | None = None,
-    expected_checkpoint_fingerprint: str | None = None,
+    initial_checkpoint: Path,
+    expected_checkpoint_fingerprint: str,
+    cut_x: int | None = None,
 ) -> dict[str, Any]:
-    output_wav = config.output_dir / f"{trial.trial_id}-response.wav"
-    output_summary = config.output_dir / f"{trial.trial_id}-summary.json"
-    protocol_jsonl = config.output_dir / f"{trial.trial_id}-protocol.jsonl"
-    trial_summary = render_voice_conversation(
-        VoiceConversationConfig(
-            config_path=config.config_path,
-            input_wavs=(trial.stimulus.wav_path,),
-            output_wav=output_wav,
-            output_summary=output_summary,
-            protocol_output=protocol_jsonl,
-            field_seed=None if initial_checkpoint is not None else trial.field_seed,
-            initial_checkpoint=initial_checkpoint,
-            sample_rate=config.sample_rate,
-            output_frame_size=config.output_frame_size,
-            input_frame_size=config.input_frame_size,
-            input_hop_size=config.input_hop_size,
-            drive_strength=config.drive_strength,
-            response_seconds=config.response_seconds,
-            pause_seconds=0.0,
-            warmup_steps=0 if initial_checkpoint is not None else config.warmup_steps,
-            gain=config.gain,
-            include_input_audio=False,
-        )
-    )
-    actual_fingerprint = trial_summary["parameters"]["initial_checkpoint_fingerprint"]
+    actual_fingerprint = checkpoint_fingerprint(initial_checkpoint)
     if actual_fingerprint != expected_checkpoint_fingerprint:
         msg = "calibration branch checkpoint fingerprint mismatch"
         raise ValueError(msg)
-    metadata = {
-        **calibration_manifest_entry(trial, config),
-        "protocol_version": trial_summary["utterances"][0]["protocol_version"],
-        "protocol_frames": trial_summary["protocol_frames"],
-        "segments": trial_protocol_segments(trial_summary),
-        "response_wav": trial_summary["output_wav"],
-        "summary_json": str(output_summary),
-        "initial_checkpoint": (
-            None if initial_checkpoint is None else str(initial_checkpoint)
+    simulation = load_simulation_checkpoint(initial_checkpoint)
+    sim_config = SimulationConfig.from_file(config.config_path)
+    validate_checkpoint_field_config(simulation, sim_config)
+    simulation.field.topology = replace(simulation.field.topology, cut_x=cut_x)
+
+    regions = RegionMasks.from_size(simulation.field.config.size)
+    dt = simulation.field.config.dt
+    features = extract_channel_audio_features(
+        trial.stimulus.wav_path,
+        frame_size=config.input_frame_size,
+        hop_size=config.input_hop_size,
+        band_splits_hz=config.input_band_splits_hz,
+    )
+    drive = MultibandInputDrive(
+        features, regions, dt=dt, strength=config.drive_strength
+    )
+    stream = ConversationProtocolStream(
+        ProtocolEncoder(dt=dt, config=sim_config.protocol.to_encoder_config())
+    )
+    phases: list[FloatArray] = [simulation.field.state.phase[regions.output]]
+
+    def observe_phase(frame: SimulationFrame) -> None:
+        phases.append(frame.state.phase[regions.output])
+
+    input_steps = len(drive.band_energy)
+    for step in range(input_steps):
+        impulse = drive.apply(simulation.field, step)
+        frame = simulation.step_with_input(impulse)
+        observe_phase(frame)
+        stream.observe(frame, regions)
+    input_frames = len(stream.frames)
+    response_steps = steps_covering(config.response_seconds, dt)
+    renderer = ProtocolReferenceRenderer(
+        sample_rate=config.sample_rate,
+        frame_size=config.output_frame_size,
+        gain=config.gain,
+    )
+    audio, response_frames = render_field_response(
+        simulation,
+        stream,
+        regions,
+        renderer,
+        response_steps=response_steps,
+        observe_phase=observe_phase,
+    )
+
+    entry = calibration_manifest_entry(trial, config)
+    output_wav = config.output_dir / f"{trial.trial_id}-response.wav"
+    phase_path = config.output_dir / f"{trial.trial_id}-phases.npz"
+    write_wav(output_wav, audio, sample_rate=config.sample_rate)
+    write_protocol_jsonl(entry["protocol_jsonl"], stream.frames)
+    np.savez_compressed(
+        phase_path,
+        time_seconds=np.arange(len(phases)) * dt,
+        phase_radians=np.asarray(phases),
+        output_cells=np.argwhere(regions.output),
+        input_band_phase_impulse=drive.band_energy * config.drive_strength * dt,
+        input_band_edges_hz=np.asarray(
+            (0.0, *config.input_band_splits_hz, features.sample_rate / 2.0)
         ),
+        input_duration_seconds=features.duration_seconds,
+    )
+    metadata = {
+        **entry,
+        "protocol_version": PROTOCOL_VERSION,
+        "protocol_frames": len(stream.frames),
+        "segments": {
+            "input": protocol_segment(0, input_frames),
+            "response": protocol_segment(input_frames, response_frames),
+        },
+        "response_wav": str(output_wav),
+        "output_phases_npz": str(phase_path),
+        "input_duration_seconds": features.duration_seconds,
+        "input_steps": input_steps,
+        "response_steps": response_steps,
+        "dt": dt,
+        "cut_x": cut_x,
+        "initial_checkpoint": str(initial_checkpoint),
         "checkpoint_fingerprint": actual_fingerprint,
     }
-    metadata_json = trial_metadata_path(config, trial)
-    write_trial_metadata(metadata_json, metadata)
-    trial_summary["trial_metadata_json"] = str(metadata_json)
-    return trial_summary
+    write_trial_metadata(Path(entry["metadata_json"]), metadata)
+    return metadata
 
 
-def trial_protocol_segments(trial_summary: dict[str, Any]) -> dict[str, Any]:
-    utterance = trial_summary["utterances"][0]
-    input_end = int(utterance["input_end_protocol_sequence"])
-    input_count = int(utterance["input_protocol_frames"])
-    response_end = int(utterance["response_end_protocol_sequence"])
-    response_count = int(utterance["response_protocol_frames"])
-    return {
-        "input": {
-            "sequence_start": input_end - input_count + 1,
-            "sequence_end": input_end,
-            "frames": input_count,
-        },
-        "response": {
-            "sequence_start": response_end - response_count + 1,
-            "sequence_end": response_end,
-            "frames": response_count,
-        },
-    }
+def protocol_segment(start: int, count: int) -> dict[str, int]:
+    return {"sequence_start": start, "sequence_end": start + count - 1, "frames": count}
 
 
 def derive_trial_seed(seed_root: int, repeat_index: int) -> int:

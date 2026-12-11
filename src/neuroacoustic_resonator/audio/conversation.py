@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from math import gcd
 from pathlib import Path
@@ -364,12 +365,15 @@ def render_field_response(
     renderer: ProtocolReferenceRenderer,
     *,
     response_steps: int,
+    observe_phase: Callable[[SimulationFrame], None] | None = None,
 ) -> tuple[np.ndarray, int]:
     renderer.reset()
     start = len(protocol_stream.frames)
     blocks: list[np.ndarray] = []
     for _ in range(response_steps):
         frame = simulation.step()
+        if observe_phase is not None:
+            observe_phase(frame)
         recorded = protocol_stream.observe(frame, regions)
         output = (
             recorded.output_region

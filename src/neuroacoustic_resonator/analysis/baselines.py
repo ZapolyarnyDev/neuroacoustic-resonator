@@ -55,14 +55,21 @@ def input_feature_rows(
             "protocol_version": metadata["protocol_version"],
             "response_frames": 0,
         }
-        row.update(
-            input_features(
-                Path(metadata["input_wav"]),
-                config,
-                signals=signals,
-                include_bands=include_bands,
+        if signals == DRIVE_SIGNALS and not include_bands:
+            with np.load(pair["stimulus_phases_npz"], allow_pickle=False) as trace:
+                impulses = trace["input_band_phase_impulse"]
+            for band, series in enumerate(impulses.T):
+                for statistic, value in temporal_statistics(series).items():
+                    row[f"drive_band_{band}_{statistic}"] = value
+        else:
+            row.update(
+                input_features(
+                    Path(metadata["input_wav"]),
+                    config,
+                    signals=signals,
+                    include_bands=include_bands,
+                )
             )
-        )
         rows.append(row)
     return rows
 
@@ -177,15 +184,8 @@ def uncoupled_corpus_config(
     output_dir.mkdir(parents=True, exist_ok=True)
     field_path = output_dir / "field.yaml"
     field_path.write_text(yaml.safe_dump(field_config, sort_keys=False), "utf-8")
-    values = config.model_dump(mode="json")
-    values.update(
-        simulation_config=field_path.as_posix(),
-        output_dir=output_dir.as_posix(),
-        output_manifest=(output_dir / "manifest.json").as_posix(),
-        output_pairs=(output_dir / "pairs.json").as_posix(),
-        output_embeddings=(output_dir / "causal_embeddings.csv").as_posix(),
-        output_summary=(output_dir / "summary.json").as_posix(),
-    )
+    values = config.with_output_dir(output_dir).model_dump(mode="json")
+    values["simulation_config"] = field_path.as_posix()
     corpus_path = output_dir / "corpus.yaml"
     corpus_path.write_text(yaml.safe_dump(values, sort_keys=False), "utf-8")
     return corpus_path
@@ -224,7 +224,7 @@ def run_baselines(
             pairs,
             config,
             output_dir,
-            signals=(*DRIVE_SIGNALS, *AUDIO_SIGNALS),
+            signals=AUDIO_SIGNALS,
             include_bands=True,
             permutation_samples=permutation_samples,
             bootstrap_samples=bootstrap_samples,
