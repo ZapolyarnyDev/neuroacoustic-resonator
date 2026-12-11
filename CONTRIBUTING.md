@@ -33,7 +33,7 @@ just fmt
 Запустить pre-commit по всем файлам:
 
 ```sh
-just hooks
+uv run pre-commit run --all-files
 ```
 
 ## NixOS

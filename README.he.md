@@ -28,64 +28,17 @@ cross-seed balanced accuracy, תג <span dir="ltr">`v0-baseline`</span>) נבע�
 
 ```bash
 just sync
-just check
 just preview
+just causal-run
 ```
 
 <div dir="rtl">
-
-כל מתכון מריץ <span dir="ltr">`uv run neuroacoustic <command>`</span>; לרשימה המלאה הריצו
-<span dir="ltr">`uv run neuroacoustic --help`</span>.
 
 תוצרים נוצרים ב־<span dir="ltr">`experiments/`</span> וב־<span dir="ltr">`outputs/`</span> ואינם נכנסים למאגר כברירת מחדל.
 
 ## פקודות
 
 הריצו <span dir="ltr">`just`</span> כדי להציג את המתכונים הציבוריים הנוכחיים.
-
-### סביבה ואיכות
-
-| פקודה | מטרה |
-|---|---|
-| <span dir="ltr">`just sync`</span> | התקנת סביבת ההרצה והפיתוח הנעולה. |
-| <span dir="ltr">`just check`</span> | הרצת Ruff, בדיקת עיצוב, mypy וכל הבדיקות. |
-| <span dir="ltr">`just fmt`</span> | החלת תיקוני Ruff בטוחים ועיצוב קובצי Python. |
-| <span dir="ltr">`just test [pytest args]`</span> | הרצת כל הבדיקות או העברת נתיב/אפשרויות ל־pytest. |
-| <span dir="ltr">`just build`</span> | בניית חבילת Python. |
-| <span dir="ltr">`just hooks-install`</span> | התקנת hook של pre-commit במאגר. |
-| <span dir="ltr">`just hooks`</span> | הרצה מיידית של כל בדיקות pre-commit. |
-
-### מחקר
-
-| פקודה | מטרה |
-|---|---|
-| <span dir="ltr">`just report`</span> | כתיבת הדוח המרכזי של הקומיט הנוכחי ל־<span dir="ltr">`experiments/reports/`</span>. |
-| <span dir="ltr">`just causal-run`</span> | הרצת קורפוס גירוי/בקרה מזווג (30 ענפים מנקודות שמירה מאוזנות משותפות) ובנייה מחדש של הראיות. |
-| <span dir="ltr">`just causal-analyze`</span> | חישוב מחדש של סטטיסטיקות הפלט והסטטיסטיקה הסיבתית האזורית ללא סימולציות. |
-
-### שדה, מצב וביצועים
-
-| פקודה | מטרה |
-|---|---|
-| <span dir="ltr">`just preview`</span> | הרצת סימולציה קצרה וכתיבת <span dir="ltr">`outputs/field-preview.png`</span>. |
-| <span dir="ltr">`just checkpoint [steps] [output]`</span> | שמירת מצב השדה; כברירת מחדל אחרי 10,000 צעדים. |
-| <span dir="ltr">`just resume <checkpoint> <steps> <output>`</span> | המשך סימולציה שמורה לנקודת שמירה חדשה. |
-| <span dir="ltr">`just benchmark`</span> | מדידת מהירות צעדי השדה בגדלים 64,‏ 128 ו־200. |
-
-### Sound Protocol
-
-| פקודה | מטרה |
-|---|---|
-| <span dir="ltr">`just protocol-record [config] [steps] [output]`</span> | הקלטת זרם JSONL קפדני; כברירת מחדל <span dir="ltr">`field_only.yaml`</span> ו־128 צעדים. |
-| <span dir="ltr">`just protocol-replay [input] [output]`</span> | ניגון JSONL ללא השדה והפקת קובץ WAV אבחוני. |
-
-### אינטראקציה קולית
-
-| פקודה | מטרה |
-|---|---|
-| <span dir="ltr">`just audio-devices`</span> | הצגת התקני קלט ופלט. |
-| <span dir="ltr">`just live`</span> | התחלת אינטראקציה בתורות דרך המיקרופון והקלטת המפגש. |
-| <span dir="ltr">`just conversation <input.wav> [output.wav]`</span> | העברת קובץ WAV מוקלט דרך השדה ושמירת התגובה. |
 
 ## רישיון
 
