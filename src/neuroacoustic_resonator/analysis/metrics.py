@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from neuroacoustic_resonator.analysis.protocol_features import region_snapshot
 from neuroacoustic_resonator.core.field import FieldMetrics
 from neuroacoustic_resonator.core.regions import RegionMasks
 from neuroacoustic_resonator.core.simulation import SimulationFrame
@@ -168,14 +169,35 @@ def compute_protocol_activity_metrics(
     previous: RegionalActivityMetrics | None = None,
     output_activity_baseline: float | None = None,
 ) -> RegionalActivityMetrics:
+    return _activity_metrics(
+        frame.step,
+        frame.input_region,
+        frame.assoc_region,
+        frame.output_region,
+        input_value=input_value,
+        previous=previous,
+        output_activity_baseline=output_activity_baseline,
+    )
+
+
+def _activity_metrics(
+    step: int,
+    input_region: RegionSnapshot,
+    assoc_region: RegionSnapshot,
+    output_region: RegionSnapshot,
+    *,
+    input_value: float,
+    previous: RegionalActivityMetrics | None,
+    output_activity_baseline: float | None,
+) -> RegionalActivityMetrics:
     input_fast_activity, input_slow_activity, input_activity = (
-        _protocol_region_activity(frame.input_region)
+        _protocol_region_activity(input_region)
     )
     assoc_fast_activity, assoc_slow_activity, assoc_activity = (
-        _protocol_region_activity(frame.assoc_region)
+        _protocol_region_activity(assoc_region)
     )
     output_fast_activity, output_slow_activity, output_activity = (
-        _protocol_region_activity(frame.output_region)
+        _protocol_region_activity(output_region)
     )
     output_activity_baseline = (
         output_activity
@@ -183,8 +205,8 @@ def compute_protocol_activity_metrics(
         else output_activity_baseline
     )
     output_response_activity = output_activity - output_activity_baseline
-    output_trace = frame.output_region.mean_trace
-    output_synchrony = frame.output_region.mean_local_synchrony
+    output_trace = output_region.mean_trace
+    output_synchrony = output_region.mean_local_synchrony
 
     if previous is None:
         output_fast_delta = 0.0
@@ -205,7 +227,7 @@ def compute_protocol_activity_metrics(
         + abs(output_synchrony_delta)
     )
     return RegionalActivityMetrics(
-        step=frame.step,
+        step=step,
         input_value=float(input_value),
         input_activity=input_activity,
         input_fast_activity=input_fast_activity,
@@ -252,77 +274,19 @@ def compute_regional_activity_metrics(
         msg = "frame and regions must have matching shapes"
         raise ValueError(msg)
 
-    input_fast_activity = region_fast_activity(frame, regions.input)
-    input_slow_activity = region_slow_activity(frame, regions.input)
-    assoc_fast_activity = region_fast_activity(frame, regions.assoc)
-    assoc_slow_activity = region_slow_activity(frame, regions.assoc)
-    output_fast_activity = region_fast_activity(frame, regions.output)
-    output_slow_activity = region_slow_activity(frame, regions.output)
-    input_activity = combine_region_activity(input_fast_activity, input_slow_activity)
-    assoc_activity = combine_region_activity(assoc_fast_activity, assoc_slow_activity)
-    output_activity = combine_region_activity(
-        output_fast_activity, output_slow_activity
-    )
-    output_activity_baseline = (
-        output_activity
-        if output_activity_baseline is None
-        else output_activity_baseline
-    )
-    output_response_activity = output_activity - output_activity_baseline
-    output_trace = region_mean(frame.state.trace, regions.output)
-    output_synchrony = region_mean(frame.local_synchrony, regions.output)
-
-    if previous is None:
-        output_fast_delta = 0.0
-        output_slow_delta = 0.0
-        output_trace_delta = 0.0
-        output_synchrony_delta = 0.0
-        output_activity_delta = 0.0
-    else:
-        output_fast_delta = output_fast_activity - previous.output_fast_activity
-        output_slow_delta = output_slow_activity - previous.output_slow_activity
-        output_trace_delta = output_trace - previous.output_trace
-        output_synchrony_delta = output_synchrony - previous.output_synchrony
-        output_activity_delta = output_activity - previous.output_activity
-
-    output_event_score = (
-        abs(output_activity_delta)
-        + abs(output_trace_delta)
-        + abs(output_synchrony_delta)
-    )
-    return RegionalActivityMetrics(
-        step=frame.metrics.step,
-        input_value=float(input_value),
-        input_activity=input_activity,
-        input_fast_activity=input_fast_activity,
-        input_slow_activity=input_slow_activity,
-        assoc_activity=assoc_activity,
-        assoc_fast_activity=assoc_fast_activity,
-        assoc_slow_activity=assoc_slow_activity,
-        output_activity=output_activity,
+    return _activity_metrics(
+        frame.metrics.step,
+        region_snapshot(frame, regions.input, "input"),
+        region_snapshot(frame, regions.assoc, "assoc"),
+        region_snapshot(frame, regions.output, "output"),
+        input_value=input_value,
+        previous=previous,
         output_activity_baseline=output_activity_baseline,
-        output_response_activity=output_response_activity,
-        output_fast_activity=output_fast_activity,
-        output_slow_activity=output_slow_activity,
-        left_to_right_ratio=output_activity / max(input_activity, 1e-12),
-        output_trace=output_trace,
-        output_synchrony=output_synchrony,
-        output_fast_delta=output_fast_delta,
-        output_slow_delta=output_slow_delta,
-        output_trace_delta=output_trace_delta,
-        output_synchrony_delta=output_synchrony_delta,
-        output_activity_delta=output_activity_delta,
-        output_event_score=output_event_score,
-        output_fast_response_score=abs(output_fast_delta),
-        output_slow_drift_score=abs(output_slow_delta),
     )
 
 
 def region_activity(frame: SimulationFrame, mask: np.ndarray) -> float:
-    return combine_region_activity(
-        region_fast_activity(frame, mask),
-        region_slow_activity(frame, mask),
-    )
+    return combine_region_activity(region_fast_activity(frame, mask), 0.0)
 
 
 def combine_region_activity(fast_activity: float, slow_activity: float) -> float:
@@ -331,12 +295,6 @@ def combine_region_activity(fast_activity: float, slow_activity: float) -> float
 
 def region_fast_activity(frame: SimulationFrame, mask: np.ndarray) -> float:
     return region_mean(frame.local_synchrony, mask)
-
-
-def region_slow_activity(frame: SimulationFrame, mask: np.ndarray) -> float:
-    trace = region_mean(frame.state.trace, mask)
-    metabolite_depletion = region_mean(1.0 - frame.state.metabolite, mask)
-    return trace + metabolite_depletion
 
 
 def region_mean(values: np.ndarray, mask: np.ndarray) -> float:

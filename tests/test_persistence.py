@@ -40,9 +40,7 @@ def test_save_and_load_field_state_roundtrip(tmp_path) -> None:
     assert metadata["note"] == "demo"
     assert np.allclose(loaded.phase, simulation.field.state.phase)
     assert np.allclose(loaded.frequency, simulation.field.state.frequency)
-    assert np.allclose(loaded.metabolite, simulation.field.state.metabolite)
     assert np.allclose(loaded.coupling, simulation.field.state.coupling)
-    assert np.allclose(loaded.trace, simulation.field.state.trace)
 
 
 def test_save_and_load_simulation_checkpoint_roundtrip(tmp_path) -> None:
@@ -62,6 +60,7 @@ def test_save_and_load_simulation_checkpoint_roundtrip(tmp_path) -> None:
     loaded = load_simulation_checkpoint(paths.arrays_path)
     metadata = load_checkpoint_metadata(paths.arrays_path)
 
+    assert metadata["version"] == 2
     assert loaded.step_index == 3
     assert loaded.field.config.coupling_strength == 0.2
     assert loaded.field.config.boundary_x == "open"
@@ -70,6 +69,9 @@ def test_save_and_load_simulation_checkpoint_roundtrip(tmp_path) -> None:
     assert loaded.input_drive.config.mode == "pulse"
     assert np.allclose(loaded.field.state.phase, simulation.field.state.phase)
     assert metadata["fingerprint"] == checkpoint_fingerprint(paths.arrays_path)
+    np.testing.assert_array_equal(
+        loaded.step().state.phase, simulation.step().state.phase
+    )
 
 
 def test_load_simulation_checkpoint_rejects_tampered_state(tmp_path) -> None:
@@ -81,9 +83,7 @@ def test_load_simulation_checkpoint_rejects_tampered_state(tmp_path) -> None:
         paths.arrays_path,
         phase=state.phase,
         frequency=state.frequency,
-        metabolite=state.metabolite,
         coupling=state.coupling,
-        trace=state.trace,
     )
 
     with pytest.raises(ValueError, match="fingerprint"):

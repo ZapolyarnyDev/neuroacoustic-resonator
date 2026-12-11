@@ -26,7 +26,6 @@ gain: 0.35
 equilibration:
   neutral_steps: 512
   phase_damping: 0.2
-  metabolite_baseline: 1.0
 stimuli:
   - label: silence
     kind: silence

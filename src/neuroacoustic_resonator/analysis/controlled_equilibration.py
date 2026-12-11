@@ -66,7 +66,6 @@ class EquilibrationConfigModel(BaseModel):
 
     neutral_steps: int = Field(default=512, ge=0)
     phase_damping: float = Field(default=0.2, ge=0.0, le=1.0)
-    metabolite_baseline: float | None = Field(default=1.0, ge=0.0, le=1.0)
 
     def to_runtime(self) -> FieldEquilibrationConfig:
         return FieldEquilibrationConfig(**self.model_dump())
@@ -489,9 +488,6 @@ def create_equilibrated_checkpoints(
     base = SimulationConfig.from_file(config.simulation_config)
     if base.field.boundary_x != "open":
         msg = "the paired corpus requires an open horizontal boundary"
-        raise ValueError(msg)
-    if base.field.memory_drive_strength != 0.0:
-        msg = "the paired corpus requires zero memory drive to isolate local transport"
         raise ValueError(msg)
     checkpoint_dir = config.output_dir / "checkpoints"
     checkpoints: dict[tuple[int, int], dict[str, Any]] = {}

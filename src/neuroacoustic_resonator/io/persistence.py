@@ -9,11 +9,36 @@ from typing import Any
 import numpy as np
 import yaml
 
-from neuroacoustic_resonator.core.field import FieldConfig, FieldState, OscillatorField
+from neuroacoustic_resonator.core.field import (
+    FieldConfig,
+    FieldState,
+    FloatArray,
+    OscillatorField,
+)
 from neuroacoustic_resonator.core.input_drive import SyntheticInputConfig
 from neuroacoustic_resonator.core.simulation import Simulation
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
+LEGACY_CHECKPOINT_VERSION = 1
+FIELD_ARRAYS = ("phase", "frequency", "coupling")
+LEGACY_FIELD_ARRAYS = ("phase", "frequency", "metabolite", "coupling", "trace")
+LEGACY_FIELD_CONFIG_KEYS = (
+    "synchrony_target_low",
+    "synchrony_target_high",
+    "coupling_homeostasis_rate",
+    "metabolite_recovery",
+    "metabolite_cost",
+    "metabolite_diffusion",
+    "metabolite_adaptive_recovery",
+    "trace_rate",
+    "trace_decay",
+    "memory_drive_strength",
+    "memory_drive_input_gain",
+    "memory_drive_assoc_gain",
+    "memory_drive_output_gain",
+    "frequency_plasticity_rate",
+    "frequency_homeostasis_rate",
+)
 
 
 @dataclass(frozen=True)
@@ -40,15 +65,8 @@ def save_field_state(
 ) -> CheckpointPaths:
     paths = checkpoint_paths(path)
     paths.arrays_path.parent.mkdir(parents=True, exist_ok=True)
-    arrays: dict[str, Any] = {
-        "phase": state.phase,
-        "frequency": state.frequency,
-        "metabolite": state.metabolite,
-        "coupling": state.coupling,
-        "trace": state.trace,
-    }
-    if state.velocity is not None:
-        arrays["velocity"] = state.velocity
+    _validate_state_shapes(state)
+    arrays: dict[str, Any] = _state_arrays(state)
     np.savez_compressed(paths.arrays_path, **arrays)
     with paths.metadata_path.open("w", encoding="utf-8") as stream:
         yaml.safe_dump(metadata or {}, stream, sort_keys=True)
@@ -56,27 +74,36 @@ def save_field_state(
 
 
 def load_field_state(path: str | Path) -> FieldState:
-    paths = checkpoint_paths(path)
-    with np.load(paths.arrays_path) as data:
-        required = ("phase", "frequency", "metabolite", "coupling", "trace")
-        missing = [name for name in required if name not in data]
+    return _state_from_arrays(_load_arrays(path, FIELD_ARRAYS))
+
+
+def _load_arrays(path: str | Path, names: tuple[str, ...]) -> dict[str, FloatArray]:
+    with np.load(checkpoint_paths(path).arrays_path) as data:
+        missing = [name for name in names if name not in data]
         if missing:
             msg = f"checkpoint is missing arrays: {', '.join(missing)}"
             raise ValueError(msg)
-        state = FieldState(
-            phase=np.asarray(data["phase"], dtype=np.float64),
-            frequency=np.asarray(data["frequency"], dtype=np.float64),
-            metabolite=np.asarray(data["metabolite"], dtype=np.float64),
-            coupling=np.asarray(data["coupling"], dtype=np.float64),
-            trace=np.asarray(data["trace"], dtype=np.float64),
-            velocity=(
-                np.asarray(data["velocity"], dtype=np.float64)
-                if "velocity" in data
-                else None
-            ),
-        )
+        if "velocity" in data:
+            names = (*names, "velocity")
+        return {name: np.asarray(data[name], dtype=np.float64) for name in names}
+
+
+def _state_from_arrays(arrays: dict[str, FloatArray]) -> FieldState:
+    state = FieldState(
+        phase=arrays["phase"],
+        frequency=arrays["frequency"],
+        coupling=arrays["coupling"],
+        velocity=arrays.get("velocity"),
+    )
     _validate_state_shapes(state)
     return state
+
+
+def _state_arrays(state: FieldState) -> dict[str, FloatArray]:
+    arrays = {name: getattr(state, name) for name in FIELD_ARRAYS}
+    if state.velocity is not None:
+        arrays["velocity"] = state.velocity
+    return arrays
 
 
 def load_checkpoint_metadata(path: str | Path) -> dict[str, Any]:
@@ -113,30 +140,23 @@ def save_simulation_checkpoint(
 def load_simulation_checkpoint(path: str | Path) -> Simulation:
     metadata = load_checkpoint_metadata(path)
     version = metadata.get("version")
-    if version != CHECKPOINT_VERSION:
+    if version not in (LEGACY_CHECKPOINT_VERSION, CHECKPOINT_VERSION):
         msg = f"unsupported checkpoint version: {version}"
         raise ValueError(msg)
 
-    state = load_field_state(path)
-    stored_fingerprint = metadata.get("fingerprint")
-    if stored_fingerprint is not None:
-        actual_fingerprint = field_state_fingerprint(state, metadata)
-        if stored_fingerprint != actual_fingerprint:
-            msg = "checkpoint fingerprint does not match its state and metadata"
-            raise ValueError(msg)
+    arrays = _checkpoint_arrays(path, metadata)
+    _verified_fingerprint(arrays, metadata)
+    state = _state_from_arrays(arrays)
     field_config_data = metadata.get("field_config")
     if not isinstance(field_config_data, dict):
         msg = "checkpoint metadata must contain field_config"
         raise ValueError(msg)
 
-    # Version 1 stored settings for the retired global coupling controller.
-    field_config_data = dict(field_config_data)
-    for key in (
-        "synchrony_target_low",
-        "synchrony_target_high",
-        "coupling_homeostasis_rate",
-    ):
-        field_config_data.pop(key, None)
+    if version == LEGACY_CHECKPOINT_VERSION:
+        # Validate the original file above, then restore its surviving state.
+        field_config_data = dict(field_config_data)
+        for key in LEGACY_FIELD_CONFIG_KEYS:
+            field_config_data.pop(key, None)
 
     synthetic_input_data = metadata.get("synthetic_input", {})
     if not isinstance(synthetic_input_data, dict):
@@ -153,9 +173,25 @@ def load_simulation_checkpoint(path: str | Path) -> Simulation:
 
 
 def checkpoint_fingerprint(path: str | Path) -> str:
-    state = load_field_state(path)
     metadata = load_checkpoint_metadata(path)
-    actual = field_state_fingerprint(state, metadata)
+    return _verified_fingerprint(_checkpoint_arrays(path, metadata), metadata)
+
+
+def _checkpoint_arrays(
+    path: str | Path, metadata: dict[str, Any]
+) -> dict[str, FloatArray]:
+    names = (
+        LEGACY_FIELD_ARRAYS
+        if metadata.get("version") == LEGACY_CHECKPOINT_VERSION
+        else FIELD_ARRAYS
+    )
+    return _load_arrays(path, names)
+
+
+def _verified_fingerprint(
+    arrays: dict[str, FloatArray], metadata: dict[str, Any]
+) -> str:
+    actual = _arrays_fingerprint(arrays, metadata)
     stored = metadata.get("fingerprint")
     if stored is not None and stored != actual:
         msg = "checkpoint fingerprint does not match its state and metadata"
@@ -167,12 +203,15 @@ def field_state_fingerprint(
     state: FieldState,
     metadata: dict[str, Any] | None = None,
 ) -> str:
+    return _arrays_fingerprint(_state_arrays(state), metadata)
+
+
+def _arrays_fingerprint(
+    arrays: dict[str, FloatArray], metadata: dict[str, Any] | None
+) -> str:
     digest = hashlib.sha256()
-    names = ["phase", "frequency", "metabolite", "coupling", "trace"]
-    if state.velocity is not None:
-        names.append("velocity")
-    for name in names:
-        values = np.ascontiguousarray(getattr(state, name), dtype=np.float64)
+    for name, array in arrays.items():
+        values = np.ascontiguousarray(array, dtype=np.float64)
         digest.update(name.encode("utf-8"))
         digest.update(json.dumps(values.shape).encode("ascii"))
         digest.update(values.tobytes(order="C"))
@@ -193,9 +232,7 @@ def _validate_state_shapes(state: FieldState) -> None:
     shape = state.phase.shape
     for name, value in (
         ("frequency", state.frequency),
-        ("metabolite", state.metabolite),
         ("coupling", state.coupling),
-        ("trace", state.trace),
         ("velocity", state.frequency if state.velocity is None else state.velocity),
     ):
         if value.shape != shape:

@@ -39,10 +39,6 @@ def test_metrics_history_returns_rows() -> None:
     assert rows == [
         {
             "step": metrics.step,
-            "mean_metabolite": metrics.mean_metabolite,
-            "min_metabolite": metrics.min_metabolite,
-            "mean_trace": metrics.mean_trace,
-            "max_trace": metrics.max_trace,
             "global_synchrony": metrics.global_synchrony,
             "mean_local_synchrony": metrics.mean_local_synchrony,
             "max_local_synchrony": metrics.max_local_synchrony,
@@ -75,7 +71,7 @@ def test_metrics_history_writes_jsonl(tmp_path) -> None:
         for line in output_path.read_text(encoding="utf-8").splitlines()
     ]
     assert [row["step"] for row in rows] == [1, 2]
-    assert "mean_metabolite" in rows[0]
+    assert "global_synchrony" in rows[0]
 
 
 def test_compute_regional_activity_metrics_reports_output_activity() -> None:

@@ -15,12 +15,10 @@ def save_field_preview(frame: SimulationFrame, path: str | Path) -> Path:
     output_path = Path(path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    figure, axes = plt.subplots(2, 2, figsize=(9, 8), constrained_layout=True)
+    figure, axes = plt.subplots(1, 2, figsize=(9, 4), constrained_layout=True)
     panels = (
         ("phase", frame.state.phase, "twilight", None, None),
         ("local synchrony", frame.local_synchrony, "viridis", 0.0, 1.0),
-        ("metabolite", frame.state.metabolite, "magma", 0.0, 1.0),
-        ("trace", frame.state.trace, "cividis", 0.0, None),
     )
 
     for axis, (title, values, cmap, vmin, vmax) in zip(axes.flat, panels, strict=True):
@@ -32,8 +30,7 @@ def save_field_preview(frame: SimulationFrame, path: str | Path) -> Path:
 
     figure.suptitle(
         f"field preview step={frame.metrics.step} "
-        f"R={frame.metrics.global_synchrony:.3f} "
-        f"M={frame.metrics.mean_metabolite:.3f}"
+        f"R={frame.metrics.global_synchrony:.3f}"
     )
     figure.savefig(output_path, dpi=140)
     plt.close(figure)

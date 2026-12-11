@@ -28,18 +28,6 @@ class FieldConfigModel(BaseModel):
     phase_lag: float = 0.0
     second_harmonic: float = 0.0
     forward_bias: float = Field(default=0.0, ge=0.0, lt=1.0)
-    metabolite_recovery: float = Field(default=0.03, ge=0.0)
-    metabolite_cost: float = Field(default=0.02, ge=0.0)
-    metabolite_diffusion: float = Field(default=0.0, ge=0.0)
-    metabolite_adaptive_recovery: float = Field(default=0.0, ge=0.0)
-    trace_rate: float = Field(default=0.08, ge=0.0)
-    trace_decay: float = Field(default=0.0, ge=0.0)
-    memory_drive_strength: float = Field(default=0.0, ge=0.0)
-    memory_drive_input_gain: float = Field(default=1.0, ge=0.0)
-    memory_drive_assoc_gain: float = Field(default=1.0, ge=0.0)
-    memory_drive_output_gain: float = Field(default=1.0, ge=0.0)
-    frequency_plasticity_rate: float = Field(default=0.01, ge=0.0)
-    frequency_homeostasis_rate: float = Field(default=0.01, ge=0.0)
     min_coupling: float = Field(default=0.0, ge=0.0)
     max_coupling: float = Field(default=1.0, gt=0.0)
     min_frequency: float = Field(default=0.2, gt=0.0)

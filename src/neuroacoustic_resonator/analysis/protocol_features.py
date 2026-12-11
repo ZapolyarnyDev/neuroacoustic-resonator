@@ -14,13 +14,14 @@ from neuroacoustic_resonator.protocol import (
 
 
 def field_snapshot(frame: SimulationFrame) -> FieldSnapshot:
+    # The v0 wire schema requires neutral values for retired state channels.
     return FieldSnapshot(
         global_synchrony=frame.metrics.global_synchrony,
         mean_local_synchrony=frame.metrics.mean_local_synchrony,
-        mean_metabolite=frame.metrics.mean_metabolite,
-        min_metabolite=frame.metrics.min_metabolite,
-        mean_trace=frame.metrics.mean_trace,
-        max_trace=frame.metrics.max_trace,
+        mean_metabolite=1.0,
+        min_metabolite=1.0,
+        mean_trace=0.0,
+        max_trace=0.0,
     )
 
 
@@ -31,18 +32,16 @@ def region_snapshot(
 ) -> RegionSnapshot:
     require_matching_shape(frame, mask)
     phase = frame.state.phase[mask]
-    metabolite = frame.state.metabolite[mask]
-    trace = frame.state.trace[mask]
     frequency = frame.state.frequency[mask]
     coupling = frame.state.coupling[mask]
     return RegionSnapshot(
         name=name,
         phase_coherence=phase_order(phase, 1),
         mean_local_synchrony=float(np.mean(frame.local_synchrony[mask])),
-        mean_metabolite=float(np.mean(metabolite)),
-        min_metabolite=float(np.min(metabolite)),
-        mean_trace=float(np.mean(trace)),
-        max_trace=float(np.max(trace)),
+        mean_metabolite=1.0,
+        min_metabolite=1.0,
+        mean_trace=0.0,
+        max_trace=0.0,
         mean_frequency=float(np.mean(frequency)),
         frequency_spread=float(np.std(frequency)),
         mean_coupling=float(np.mean(coupling)),
@@ -59,19 +58,17 @@ def pattern_snapshot(state: FieldState, mask: BoolArray) -> PatternSnapshot:
         raise ValueError(msg)
 
     phase = state.phase[mask]
-    trace = state.trace[mask]
-    metabolite_stress = 1.0 - state.metabolite[mask]
     frequency = state.frequency[mask]
     return PatternSnapshot(
         phase_order_1=phase_order(phase, 1),
         phase_order_2=phase_order(phase, 2),
         phase_order_3=phase_order(phase, 3),
-        trace_mean=float(np.mean(trace)),
-        trace_contrast=float(np.std(trace)),
-        metabolite_stress=float(np.mean(metabolite_stress)),
-        metabolite_contrast=float(np.std(metabolite_stress)),
-        trace_phase_lock=weighted_phase_lock(phase, trace),
-        metabolite_phase_lock=weighted_phase_lock(phase, metabolite_stress),
+        trace_mean=0.0,
+        trace_contrast=0.0,
+        metabolite_stress=0.0,
+        metabolite_contrast=0.0,
+        trace_phase_lock=0.0,
+        metabolite_phase_lock=0.0,
         frequency_mean=float(np.mean(frequency)),
         frequency_spread=float(np.std(frequency)),
     )
@@ -82,17 +79,6 @@ def phase_order(phase: np.ndarray, harmonic: int) -> float:
         msg = "harmonic must be positive"
         raise ValueError(msg)
     return float(np.abs(np.mean(np.exp(1j * harmonic * phase))))
-
-
-def weighted_phase_lock(phase: np.ndarray, weights: np.ndarray) -> float:
-    if phase.shape != weights.shape:
-        msg = "phase and weights must have matching shapes"
-        raise ValueError(msg)
-    clipped = np.clip(weights, 0.0, None)
-    weight_sum = float(np.sum(clipped))
-    if weight_sum <= 1e-12:
-        return 0.0
-    return float(np.abs(np.sum(clipped * np.exp(1j * phase)) / weight_sum))
 
 
 def require_matching_shape(frame: SimulationFrame, mask: BoolArray) -> None:

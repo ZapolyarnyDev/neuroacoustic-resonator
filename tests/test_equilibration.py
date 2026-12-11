@@ -11,7 +11,7 @@ from neuroacoustic_resonator.core.field import FieldConfig
 from neuroacoustic_resonator.core.simulation import Simulation
 
 
-def test_equilibration_applies_controlled_phase_and_metabolite_baselines() -> None:
+def test_equilibration_applies_controlled_phase_damping() -> None:
     simulation = Simulation(FieldConfig(size=5, seed=7))
 
     result = equilibrate_simulation(
@@ -19,12 +19,10 @@ def test_equilibration_applies_controlled_phase_and_metabolite_baselines() -> No
         FieldEquilibrationConfig(
             neutral_steps=0,
             phase_damping=1.0,
-            metabolite_baseline=0.75,
         ),
     )
 
     assert np.allclose(simulation.field.state.phase, 0.0)
-    assert np.allclose(simulation.field.state.metabolite, 0.75)
     assert result["start_step"] == 0
     assert result["end_step"] == 0
 
@@ -37,7 +35,6 @@ def test_equilibration_runs_only_neutral_input() -> None:
         FieldEquilibrationConfig(
             neutral_steps=4,
             phase_damping=0.0,
-            metabolite_baseline=None,
         ),
     )
 

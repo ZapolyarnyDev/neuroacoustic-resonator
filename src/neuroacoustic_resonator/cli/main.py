@@ -45,7 +45,6 @@ def preview(args: argparse.Namespace) -> int:
     print(
         f"Field preview: size={frame.state.phase.shape[0]}x"
         f"{frame.state.phase.shape[1]}, "
-        f"mean_metabolite={frame.metrics.mean_metabolite:.3f}, "
         f"global_synchrony={frame.metrics.global_synchrony:.3f}, "
         f"preview={preview_path}"
     )

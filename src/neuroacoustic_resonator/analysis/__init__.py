@@ -16,7 +16,6 @@ from neuroacoustic_resonator.analysis.metrics import (
     compute_regional_activity_metrics,
     region_activity,
     region_fast_activity,
-    region_slow_activity,
 )
 from neuroacoustic_resonator.analysis.protocol_stream import (
     ProtocolAnalysisStream,
@@ -42,6 +41,5 @@ __all__ = [
     "protocol_frame_row",
     "region_activity",
     "region_fast_activity",
-    "region_slow_activity",
     "write_benchmark_results",
 ]
